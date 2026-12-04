@@ -104,3 +104,21 @@ class TestSchedulerGivesEachParcelItsOwnDrones:
             assert [(j.id, j.args[2]) for j in flight_jobs] == [("flight_forecast_task_1.0_2.0", ["Mavic Pro"])]
         finally:
             scheduler_module.scheduler.remove_all_jobs()
+
+
+class TestUavModelsRoute:
+
+    @pytest.mark.anyio
+    async def test_lists_known_drone_models_sorted(self, app, async_client, auth_headers):
+        for maker, model in [("Parrot", "Anafi"), ("DJI", "Mavic Pro"), ("DJI", "M350 RTK")]:
+            await UAVModel(model=model, manufacturer=maker, min_operating_temp=0, max_operating_temp=40,
+                           max_wind_speed=10, precipitation_tolerance=0).insert()
+        response = await async_client.get("/api/data/uav-models/", headers=auth_headers)
+        assert response.status_code == 200
+        assert [(u["manufacturer"], u["model"]) for u in response.json()] == [
+            ("DJI", "M350 RTK"), ("DJI", "Mavic Pro"), ("Parrot", "Anafi")]
+
+    @pytest.mark.anyio
+    async def test_needs_sign_in(self, async_client):
+        response = await async_client.get("/api/data/uav-models/")
+        assert response.status_code in (401, 403)

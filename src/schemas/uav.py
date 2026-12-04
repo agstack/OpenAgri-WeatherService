@@ -15,3 +15,13 @@ class FlightStatusForecastResponse(BaseModel):
 
 class FlightForecastListResponse(BaseModel):
     forecasts: List[FlightStatusForecastResponse]
+
+
+class UAVModelOut(BaseModel):
+    """A drone model the flight forecast knows, with its flight limits."""
+    manufacturer: str
+    model: str
+    min_operating_temp: float
+    max_operating_temp: float
+    max_wind_speed: float
+    precipitation_tolerance: float

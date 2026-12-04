@@ -8,7 +8,8 @@ from src.api.deps import authenticate_request
 from src.ocsm.base import JSONLDGraph
 from src.schemas.prediction import PredictionOut
 from src.schemas.spray import SprayForecastResponse
-from src.schemas.uav import FlightStatusForecastResponse
+from src.schemas.uav import FlightStatusForecastResponse, UAVModelOut
+from src.models.uav import UAVModel
 from src.schemas.weather_data import THIDataOut, WeatherDataOut
 
 
@@ -118,6 +119,15 @@ async def get_thi_ld(
         raise HTTPException(status_code=500)
     else:
         return result
+
+
+# The drone models the flight forecast knows (the drone list), so forms can offer them
+@data_router.get("/api/data/uav-models/", response_model=List[UAVModelOut])
+async def get_uav_models(
+    payload: dict = Depends(authenticate_request),
+):
+    uavs = await UAVModel.find_all().to_list()
+    return sorted(uavs, key=lambda uav: (uav.manufacturer.lower(), uav.model.lower()))
 
 
 # Forecasts suitable UAV flight conditions for all drones
