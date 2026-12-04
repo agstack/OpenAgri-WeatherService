@@ -188,9 +188,9 @@ async def load_uavs_from_csv(csv_path: str):
             ):
 
                 model.min_operating_temp = uav_data["min_operating_temp"]
-                model.min_operating_temp = uav_data["max_operating_temp"]
-                model.min_operating_temp = uav_data["max_wind_speed"]
-                model.min_operating_temp = uav_data["precipitation_tolerance"]
+                model.max_operating_temp = uav_data["max_operating_temp"]
+                model.max_wind_speed = uav_data["max_wind_speed"]
+                model.precipitation_tolerance = uav_data["precipitation_tolerance"]
                 # Prepare model for update
                 updates.append(model)
         else:
