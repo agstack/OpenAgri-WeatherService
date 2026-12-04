@@ -11,6 +11,12 @@ on:
   release:
     types: [ created ]
 
+# One build per branch or tag at a time: a newer push cancels the older build, so an older
+# build can never finish last and leave :latest pointing at older code.
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
 
   # -------------------------
@@ -28,12 +34,18 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      # Retried, because ghcr.io sometimes answers 503 for a moment and one failed login fails the build.
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          REGISTRY_USER: ${{ github.repository_owner }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for attempt in 1 2 3 4 5; do
+            echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin && exit 0
+            echo "Login to ghcr.io failed (attempt $attempt of 5)"
+            [ "$attempt" -lt 5 ] && sleep $((attempt * 15))
+          done
+          exit 1
 
       - name: Normalize repo and sanitize ref
         run: |
@@ -49,6 +61,7 @@ jobs:
           build-args: SOURCE_REPO=https://github.com/${{ github.repository }}
           platforms: linux/amd64
           push: true
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           tags: |
             ghcr.io/${{ env.REPO_LOWER }}:${{ env.SAFE_REF }}-amd64
             ${{ github.ref_name == 'main' && format('ghcr.io/{0}:latest-amd64', env.REPO_LOWER) || '' }}
@@ -56,37 +69,30 @@ jobs:
           cache-to: type=gha,mode=max
 
   # -------------------------
-  # ARM64 Build (manual / self-hosted)
+  # ARM64 Build
   # -------------------------
+  # Built on GitHub's ARM machine: emulating ARM on an Intel machine took several minutes.
   build-arm64:
-    #if: ${{ github.event_name == 'workflow_dispatch' }} # manual trigger only
-    # runs-on: [self-hosted, arm64]                      # use if you have an ARM64 runner
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Docker daemon (containerd features)
-        uses: docker/setup-docker-action@v4
-        with:
-          daemon-config: |
-            {
-              "debug": true,
-              "features": { "containerd-snapshotter": true }
-            }
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      # Retried, because ghcr.io sometimes answers 503 for a moment and one failed login fails the build.
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          REGISTRY_USER: ${{ github.repository_owner }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for attempt in 1 2 3 4 5; do
+            echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin && exit 0
+            echo "Login to ghcr.io failed (attempt $attempt of 5)"
+            [ "$attempt" -lt 5 ] && sleep $((attempt * 15))
+          done
+          exit 1
 
       - name: Normalize repo and sanitize ref
         run: |
@@ -102,6 +108,7 @@ jobs:
           build-args: BUILDKIT_PROGRESS=plain,SOURCE_REPO=https://github.com/${{ github.repository }}
           platforms: linux/arm64
           push: true
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           tags: |
             ghcr.io/${{ env.REPO_LOWER }}:${{ env.SAFE_REF }}-arm64
             ${{ github.ref_name == 'main' && format('ghcr.io/{0}:latest-arm64', env.REPO_LOWER) || '' }}
@@ -112,19 +119,24 @@ jobs:
   # Create multi-arch manifest
   # -------------------------
   manifest:
-    # if: ${{ github.event_name == 'workflow_dispatch' }} # only when both images are built
     needs: [ build-amd64, build-arm64 ]
     runs-on: ubuntu-latest
     steps:
       - name: Set up Docker Buildx (for imagetools)
         uses: docker/setup-buildx-action@v3
 
+      # Retried, because ghcr.io sometimes answers 503 for a moment and one failed login fails the build.
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          REGISTRY_USER: ${{ github.repository_owner }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for attempt in 1 2 3 4 5; do
+            echo "$REGISTRY_TOKEN" | docker login ghcr.io --username "$REGISTRY_USER" --password-stdin && exit 0
+            echo "Login to ghcr.io failed (attempt $attempt of 5)"
+            [ "$attempt" -lt 5 ] && sleep $((attempt * 15))
+          done
+          exit 1
 
       - name: Normalize repo and sanitize ref
         run: |
@@ -134,15 +146,25 @@ jobs:
 
       - name: Create multi-arch manifest for ref tag
         run: |
-          docker buildx imagetools create \
-            --tag ghcr.io/${{ env.REPO_LOWER }}:${{ env.SAFE_REF }} \
-            ghcr.io/${{ env.REPO_LOWER }}:${{ env.SAFE_REF }}-amd64 \
-            ghcr.io/${{ env.REPO_LOWER }}:${{ env.SAFE_REF }}-arm64
+          for attempt in 1 2 3 4 5; do
+            docker buildx imagetools create \
+              --tag ghcr.io/${{ env.REPO_LOWER }}:${{ env.SAFE_REF }} \
+              ghcr.io/${{ env.REPO_LOWER }}:${{ env.SAFE_REF }}-amd64 \
+              ghcr.io/${{ env.REPO_LOWER }}:${{ env.SAFE_REF }}-arm64 && exit 0
+            echo "Creating the manifest failed (attempt $attempt of 5)"
+            [ "$attempt" -lt 5 ] && sleep $((attempt * 15))
+          done
+          exit 1
 
       - name: Also tag :latest on main
         if: ${{ github.ref_name == 'main' }}
         run: |
-          docker buildx imagetools create \
-            --tag ghcr.io/${{ env.REPO_LOWER }}:latest \
-            ghcr.io/${{ env.REPO_LOWER }}:latest-amd64 \
-            ghcr.io/${{ env.REPO_LOWER }}:latest-arm64
+          for attempt in 1 2 3 4 5; do
+            docker buildx imagetools create \
+              --tag ghcr.io/${{ env.REPO_LOWER }}:latest \
+              ghcr.io/${{ env.REPO_LOWER }}:latest-amd64 \
+              ghcr.io/${{ env.REPO_LOWER }}:latest-arm64 && exit 0
+            echo "Tagging :latest failed (attempt $attempt of 5)"
+            [ "$attempt" -lt 5 ] && sleep $((attempt * 15))
+          done
+          exit 1
