@@ -29,7 +29,10 @@ async def schedule_tasks(app: FastAPI):
                 args=[app, location_info]
             )
             logging.debug(f"THI scheduling for farm: {farm}, parcel: {parcel}")
-        if config.PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR:
+        drones = getattr(app.state, "uavmodels", {}).get(location_info.get("parcel_id", "").split(":")[-1], [])
+        if config.PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR and not drones:
+            logging.debug(f"No drones on farm: {farm}, parcel: {parcel}; no flight forecast")
+        if config.PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR and drones:
             scheduler.add_job(
                 post_flight_forecast,
                 "interval",
@@ -37,7 +40,7 @@ async def schedule_tasks(app: FastAPI):
                 next_run_time=datetime.now(timezone.utc),
                 id=f"flight_forecast_task_{lat}_{lon}",
                 replace_existing=True,
-                args=[app, location_info, app.state.uavmodels]
+                args=[app, location_info, drones]
             )
             logging.debug(f"Scheduled UAV forecast task for farm: {farm}, parcel: {parcel}")
         if config.PUSH_SPRAY_F_TO_FARMCALENDAR:

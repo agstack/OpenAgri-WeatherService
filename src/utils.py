@@ -341,3 +341,54 @@ def evaluate_spray_conditions(temp, wind, precipitation, humidity, delta_t):
 
     return spray_condition, status
 
+
+
+def normalise_model_name(name: str) -> str:
+    """A drone model name compared without case or extra spaces: "mavic  pro" is "Mavic Pro"."""
+    return " ".join((name or "").split()).casefold()
+
+
+def match_uav_models(requested: list, known: list) -> tuple:
+    """The known UAVModels for the requested model names, ignoring case and extra spaces.
+
+    Returns (found models, requested names that match no known model). Each known model
+    appears once in the result, even if it was requested under two spellings.
+    """
+    lookup = {normalise_model_name(uav.model): uav for uav in known}
+    found, missing, seen = [], [], set()
+    for name in requested:
+        uav = lookup.get(normalise_model_name(name))
+        if uav is None:
+            missing.append(name)
+        elif uav.model not in seen:
+            seen.add(uav.model)
+            found.append(uav)
+    return found, missing
+
+
+def drone_models_by_parcel(machines: list, known_models: list) -> dict:
+    """Drone model names per parcel, from Farm Calendar's machines.
+
+    Keyed by the parcel's ID (the part of its URN after the last colon). Machines typed as
+    drones ("uav") count. Machines whose type is still "unspecified" count only when their
+    model is a known drone, so older drones keep their forecasts until someone sets a type.
+    A Farm Calendar without machine types counts every machine, as before. Machines with no
+    parcel can't be placed and are left out.
+    """
+    known = {normalise_model_name(model) for model in known_models}
+    by_parcel = {}
+    for machine in machines:
+        model = (machine.get("model") or "").strip()
+        if not model:
+            continue
+        machine_type = machine.get("machine_type")
+        if machine_type is not None and machine_type != "uav":
+            if machine_type != "unspecified" or normalise_model_name(model) not in known:
+                continue
+        parcel_id = ((machine.get("hasAgriParcel") or {}).get("@id") or "").split(":")[-1]
+        if not parcel_id:
+            continue
+        models = by_parcel.setdefault(parcel_id, [])
+        if model not in models:
+            models.append(model)
+    return by_parcel

@@ -13,6 +13,7 @@ import backoff
 from src.core import config
 from src import utils
 from src.core.exceptions import RefreshJWTTokenError
+from src.models.uav import UAVModel
 from src.openagri_services.base import MicroserviceClient
 from src.openagri_services.interoperability import HasAgriParcel, MadeBySensorSchema, ObservationSchema, QuantityValueSchema, AlertSchema, RelatedObservation
 
@@ -159,14 +160,15 @@ class FarmCalendarServiceClient(MicroserviceClient):
         max_tries=3
     )
     async def fetch_uavs(self):
-        response = await self.get(f'/AgriculturalMachines/')
-        uavmodels = [ uav.get("model") for uav in response.get("@graph", []) if uav.get("model", None)]
-        return uavmodels
+        response = await self.get('/AgriculturalMachines/')
+        known_models = [uav.model for uav in await UAVModel.find_all().to_list()]
+        return utils.drone_models_by_parcel(response.get("@graph", []), known_models)
 
-    # Fetch UAV models and cache the in memory
+    # Fetch drone models per parcel and cache them in memory: {parcel ID: [model, ...]}
     async def fetch_and_cache_uavs(self):
         self.app.state.uavmodels = await self.fetch_uavs()
-        logging.info(f"Cached {len(self.app.state.uavmodels)} UAV machines.")
+        drones = sum(len(models) for models in self.app.state.uavmodels.values())
+        logging.info(f"Cached {drones} drone models on {len(self.app.state.uavmodels)} parcels.")
 
     # Async function to post THI data with JWT authentication
     @backoff.on_exception(

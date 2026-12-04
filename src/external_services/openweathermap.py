@@ -4,7 +4,7 @@ from typing import List, Optional, Union
 
 import httpx
 from fastapi import HTTPException
-from beanie.operators import In, And
+from beanie.operators import And
 
 from src.core import config
 from src import utils
@@ -227,15 +227,15 @@ class OpenWeatherMap():
         point = await self.dao.find_or_create_point(lat, lon)
 
         if uav_model_names:
-            # Fetch all matching UAV models
-            uavs = await UAVModel.find(In(UAVModel.model, uav_model_names)).to_list()
-
-            # Map found UAVs for quick lookup
-            uav_lookup = {uav.model: uav for uav in uavs}
-            missing_uavs = [model for model in uav_model_names if model not in uav_lookup]
-
+            # Match the requested names to known drones, ignoring case and extra spaces.
+            # Unknown names are skipped, so one unknown machine doesn't stop the others' forecasts.
+            uavs, missing_uavs = utils.match_uav_models(uav_model_names, await UAVModel.find_all().to_list())
             if missing_uavs:
+                logger.warning("Skipping UAV models with no known flight limits: %s", ", ".join(missing_uavs))
+            if not uavs:
                 raise UAVModelNotFoundError(f"UAV models not found: {', '.join(missing_uavs)}")
+            uav_model_names = [uav.model for uav in uavs]
+            uav_lookup = {uav.model: uav for uav in uavs}
         else:
             uavs = await UAVModel.find_all().to_list()
             if not uavs:
