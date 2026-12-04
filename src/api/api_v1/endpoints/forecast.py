@@ -64,6 +64,9 @@ async def get_hourly_forecast(
     client = WeatherClientFactory.get_provider()
     try:
         results = await client.get_hourly_forecast(lat, lon, days=days)
+    except HTTPException:
+        # Already a clear error from the provider (400 refused / 502 unavailable).
+        raise
     except Exception as e:
         logger.error(f"Error fetching hourly forecast from Open-Meteo: {e}")
         raise HTTPException(
@@ -109,6 +112,9 @@ async def get_hourly_spray_forecast(
     client = WeatherClientFactory.get_provider()
     try:
         hourly_data = await client.get_hourly_forecast(lat, lon, days=days)
+    except HTTPException:
+        # Already a clear error from the provider (400 refused / 502 unavailable).
+        raise
     except Exception as e:
         logger.error(f"Error fetching hourly forecast from Open-Meteo: {e}")
         raise HTTPException(
@@ -200,6 +206,9 @@ async def get_daily_irrigation_forecast(
     client = WeatherClientFactory.get_provider()
     try:
         results = await client.get_daily_forecast(lat, lon, days=days)
+    except HTTPException:
+        # Already a clear error from the provider (400 refused / 502 unavailable).
+        raise
     except Exception as e:
         logger.error(f"Error fetching daily forecast from Open-Meteo: {e}")
         raise HTTPException(

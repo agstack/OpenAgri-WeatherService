@@ -33,27 +33,66 @@ class WeatherProvider(Protocol):
         ...
 
 
+def _upstream_reason(response: httpx.Response) -> str:
+    """Open-Meteo explains a refused request as {"error": true, "reason": "..."}; keep it short."""
+    try:
+        reason = response.json().get("reason")
+    except Exception:
+        reason = None
+    if not reason:
+        return f"HTTP {response.status_code}"
+    reason = " ".join(str(reason).split())
+    return reason if len(reason) <= 200 else reason[:199] + "…"
+
+
 class OpenMeteoClient:
     BASE_URL = "https://archive-api.open-meteo.com/v1/archive"
     FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
     async def _fetch_data(self, params: dict, url: Optional[str] = None) -> dict:
-        """Fetch data from Open-Meteo API with error handling."""
+        """
+        Fetch data from the Open-Meteo API.
+
+        Upstream problems become clear HTTP errors instead of a 500:
+        400 when Open-Meteo refuses the request itself (e.g. a date outside its range),
+        502 when Open-Meteo fails, is rate-limited, can't be reached or sends something unreadable
+        (other 4xx answers, such as 404 or 429, aren't the caller's fault either).
+        """
         target_url = url or self.BASE_URL
         try:
             async with httpx.AsyncClient() as client:
                 response = await client.get(target_url, params=params, timeout=10.0)
                 response.raise_for_status()
                 return response.json()
-        except (httpx.NetworkError, httpx.ConnectError, httpx.TimeoutException) as e:
-            logger.error(f"Internet connection is not available: {e}")
-            raise HTTPException(
-                status_code=503,
-                detail="Internet connection is not available. Please cache data for the specified location"
-            ) from e
         except httpx.HTTPStatusError as e:
-            logger.error(f"HTTP error: {e}")
-            raise e
+            status = e.response.status_code
+            reason = _upstream_reason(e.response)
+            logger.error(f"Open-Meteo answered HTTP {status} for {target_url}: {reason}")
+            if status in (400, 422):
+                # Open-Meteo found the parameters invalid: the caller's request is at fault.
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Open-Meteo refused the request: {reason}",
+                ) from e
+            raise HTTPException(
+                status_code=502,
+                detail=f"Open-Meteo is not available right now (HTTP {status}). Please try again later.",
+            ) from e
+        except httpx.HTTPError as e:
+            # Connection refused, DNS failure, timeout, protocol error, ...
+            logger.error(f"Could not reach Open-Meteo at {target_url}: {e!r}")
+            raise HTTPException(
+                status_code=502,
+                detail="Could not reach Open-Meteo. Check the internet connection, "
+                       "or cache data for this location.",
+            ) from e
+        except ValueError as e:
+            # A 2xx answer that isn't JSON.
+            logger.error(f"Open-Meteo sent a response that isn't JSON: {e}")
+            raise HTTPException(
+                status_code=502,
+                detail="Open-Meteo sent a response that could not be read.",
+            ) from e
 
     async def get_hourly_history(self, lat: float, lon: float, start: date, end: date, variables: List[str]) -> List[HourlyObservationOut]:
         params = {
