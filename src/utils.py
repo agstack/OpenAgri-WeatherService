@@ -291,10 +291,15 @@ async def evaluate_flight_conditions(uav: UAVModel, weather: dict) -> FlightStat
 def evaluate_spray_conditions(temp, wind, precipitation, humidity, delta_t):
     status = {}
 
-    # Temperature Check
-    if temp < 18:
+    # Temperature Check. Below 4 °C there is a risk of frost and sprays barely work on cold plants;
+    # 4-8 °C is marginal; 8-18 °C is the best range; above 25 °C droplets evaporate quickly.
+    if temp < 4:
+        status["temperature_status"] = SprayStatus.UNSUITABLE
+    elif temp < 8:
+        status["temperature_status"] = SprayStatus.MARGINAL
+    elif temp < 18:
         status["temperature_status"] = SprayStatus.OPTIMAL
-    elif 18 <= temp <= 25:
+    elif temp <= 25:
         status["temperature_status"] = SprayStatus.MARGINAL
     else:
         status["temperature_status"] = SprayStatus.UNSUITABLE
