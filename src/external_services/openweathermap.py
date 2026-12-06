@@ -152,6 +152,8 @@ class OpenWeatherMap():
             raise HTTPException(status_code=500, detail="Invalid weather data received from OpenWeatherMaps") from iwd
         except UAVModelNotFoundError as uavnf:
             raise HTTPException(status_code=404, detail=str(uavnf)) from uavnf
+        except HTTPException:
+            raise   # an intended answer (503 without a key, 502 provider failure) passes through unchanged
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e)) from e
 
@@ -178,6 +180,8 @@ class OpenWeatherMap():
             raise HTTPException(status_code=500, detail="Invalid weather data received from OpenWeatherMaps") from iwd
         except UAVModelNotFoundError as uavnf:
             raise HTTPException(status_code=404, detail=str(uavnf)) from uavnf
+        except HTTPException:
+            raise   # an intended answer (503 without a key, 502 provider failure) passes through unchanged
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e)) from e
 
@@ -198,6 +202,8 @@ class OpenWeatherMap():
             raise HTTPException(status_code=500, detail="Invalid weather data received from OpenWeatherMaps") from iwd
         except UAVModelNotFoundError as uavnf:
             raise HTTPException(status_code=404, detail=str(uavnf)) from uavnf
+        except HTTPException:
+            raise   # an intended answer (503 without a key, 502 provider failure) passes through unchanged
         except Exception as e:
             raise HTTPException(status_code=500, detail=str(e)) from e
 
