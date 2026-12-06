@@ -26,6 +26,20 @@ NO_KEY_MESSAGE = ("The weather service has no OpenWeatherMap API key: forecasts,
                   "Set WEATHER_SRV_OPENWEATHERMAP_API_KEY (free keys at https://openweathermap.org/api).")
 
 
+_warned_no_key = False
+
+
+def _check_key() -> None:
+    """Without a key, say so once in the log and answer every request with the same clear message."""
+    global _warned_no_key
+    if config.OPENWEATHERMAP_API_KEY:
+        return
+    if not _warned_no_key:
+        logger.warning(NO_KEY_MESSAGE)
+        _warned_no_key = True
+    raise SourceError(NO_KEY_MESSAGE)
+
+
 def _request_failed(error: httpx.HTTPError, what: str) -> str:
     """A message without the request address, which would include the API key."""
     response = getattr(error, "response", None)
@@ -78,8 +92,7 @@ class OpenWeatherMap():
             if predictions:
                 return predictions
 
-            if not config.OPENWEATHERMAP_API_KEY:
-                raise SourceError(NO_KEY_MESSAGE)
+            _check_key()
             point = await self.dao.find_or_create_point(lat, lon)
             url = f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}&appid={config.OPENWEATHERMAP_API_KEY}'
             openweathermap_json = await utils.http_get(url)
@@ -87,6 +100,8 @@ class OpenWeatherMap():
         except httpx.HTTPError as httpe:
             logger.exception(httpe)
             raise SourceError(_request_failed(httpe, "forecast")) from httpe
+        except SourceError:
+            raise   # already explained (no key); no traceback
         except Exception as e:
             logger.exception(e)
             raise e
@@ -222,8 +237,7 @@ class OpenWeatherMap():
             if weather_data:
                 return weather_data
 
-            if not config.OPENWEATHERMAP_API_KEY:
-                raise SourceError(NO_KEY_MESSAGE)
+            _check_key()
             point = await self.dao.find_or_create_point(lat, lon)
             url = f'{self.properties["endpointURI"]}/weather?units=metric&lat={lat}&lon={lon}&appid={config.OPENWEATHERMAP_API_KEY}'
             openweathermap_json = await utils.http_get(url)
@@ -233,6 +247,8 @@ class OpenWeatherMap():
         except httpx.HTTPError as httpe:
             logger.exception(httpe)
             raise SourceError(_request_failed(httpe, "current weather")) from httpe
+        except SourceError:
+            raise   # already explained (no key); no traceback
         except Exception as e:
             logger.exception(e)
             raise e
@@ -291,8 +307,10 @@ class OpenWeatherMap():
             return results if return_existing else []
 
         # Fetch forecast from OpenWeatherMap only once
-        if not config.OPENWEATHERMAP_API_KEY:
-            raise HTTPException(status_code=503, detail=NO_KEY_MESSAGE)
+        try:
+            _check_key()
+        except SourceError as e:
+            raise HTTPException(status_code=503, detail=str(e)) from e
         url = f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}&appid={config.OPENWEATHERMAP_API_KEY}'
         openweathermap_json = await utils.http_get(url)
         forecast5 = openweathermap_json
@@ -349,8 +367,10 @@ class OpenWeatherMap():
         return results
 
     async def _generate_spray_forecasts(self, lat: float, lon: float, save_to_db=True) -> List[SprayForecast]:
-        if not config.OPENWEATHERMAP_API_KEY:
-            raise HTTPException(status_code=503, detail=NO_KEY_MESSAGE)
+        try:
+            _check_key()
+        except SourceError as e:
+            raise HTTPException(status_code=503, detail=str(e)) from e
         url = f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}&appid={config.OPENWEATHERMAP_API_KEY}'
         openweathermap_json = await utils.http_get(url)
 
