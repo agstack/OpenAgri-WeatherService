@@ -95,23 +95,13 @@ docker compose -f docker-compose-x86_64.yml up --build
 
 ## Authentication
 
-All API endpoints require a JWT, except the token endpoint and the `/api/v1/forecast/` endpoints.
+All API endpoints require a JWT, except the `/api/v1/forecast/` endpoints.
 Setting `DISABLE_AUTH=true` turns the check off.
 
 ### Get a token
-Request a token using the dev credentials (this development endpoint issues a token for any username and password):
-
-```bash
-curl -X 'POST' \
-  'http://localhost:8010/api/v1/auth/token' \
-  -H 'Content-Type: application/x-www-form-urlencoded' \
-  -d 'grant_type=&username=test&password=test&scope=&client_id=&client_secret='
-```
-
-**Response:**
-```bash
-{"jwt_token": "<JWT>"}
-```
+Tokens come from the OpenAgri GateKeeper: sign in with `POST <gatekeeper>/api/login/`. The service accepts them
+because it checks tokens with `JWT_KEY`, the same signing key as the GateKeeper (the compose files pass
+`JWT_SIGNING_KEY` from `.env` as `JWT_KEY`). The service has no token endpoint of its own.
 
 **Use the token**
 
@@ -190,10 +180,11 @@ to get started with
 
 With Docker Compose, the container gets only the variables listed under `environment:` in the compose file, and
 some of them are read from a differently named `.env` entry; that name is given in brackets below. The compose files
-do not pass `PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR`, `PUSH_SPRAY_F_TO_FARMCALENDAR`, `INTERVAL_HOURS_THI_TO_FARMCALENDAR`,
+do not pass `PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR`, `PUSH_SPRAY_F_TO_FARMCALENDAR`,
 the THI thresholds, `HISTORY_WEATHER_PROVIDER`, `CURRENT_WEATHER_DATA_CACHE_TIME` or `LOCATION_RADIUS_METERS`;
-add them there to change them. A variable left empty in `.env` reaches the container as an empty value, so the code
-default is not used (for example, set `GATEKEEPER_FARM_CALENDAR_API`, which `env.example` leaves empty).
+add them there to change them. A variable left empty in `.env` reaches the container as an empty value. Number
+settings and `PUSH_*` flags treat that as unset (default, or off); for the others the code default is not used (for
+example, set `GATEKEEPER_FARM_CALENDAR_API`, which `env.example` leaves empty).
 
 ### Database and Server settings
 
@@ -242,14 +233,14 @@ spray forecasts, and THI heat-stress alerts for cached farm parcels. THI alerts 
 the THI value reaches the configured `minor` threshold or above, and each alert is linked to its source
 THI observation in Farm Calendar.
 
-The jobs run only when `GATEKEEPER_URL` is set. Each `PUSH_*` flag is on when it has any non-empty value
-(even `False`); leave it empty to turn it off.
+The jobs run only when `GATEKEEPER_URL` is set. Each `PUSH_*` flag is on only when set to `true`, `1`, `yes`
+or `on` (any case); empty, `false`, `0` or `no` leave it off.
 
 - `PUSH_THI_TO_FARMCALENDAR` - Push THI observations to farm calendar, (default: off; `env.example` sets `True`)
 - `PUSH_THI_ALERTS_TO_FARMCALENDAR` - Enable scheduled THI heat-stress alerts in Farm Calendar, (default: off)
 - `PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR` - Push UAV forecast to calendar every 5 days, only for parcels with drones in Farm Calendar, (default: off)
 - `PUSH_SPRAY_F_TO_FARMCALENDAR` - Push spray forecast to calendar every 5 days, (default: off)
-- `INTERVAL_HOURS_THI_TO_FARMCALENDAR` - Interval in hours between THI and THI alert pushes, (default: `8`)
+- `INTERVAL_HOURS_THI_TO_FARMCALENDAR` - Interval in hours between THI and THI alert pushes, (default: `8`; the older name `INTERVAL_THI_TO_FARMCALENDAR` is also read)
 
 ### THI alert thresholds
 
