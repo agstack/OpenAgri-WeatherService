@@ -3,7 +3,7 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
 ![Python](https://img.shields.io/badge/python-3.12+-blue)
 ![Docker](https://img.shields.io/badge/docker-ready-brightgreen)
-[![Last commit](https://img.shields.io/github/last-commit/farmOS/farmOS.svg?style=flat)](https://github.com/agstack/openagri-weatherservice/commits)
+[![Last commit](https://img.shields.io/github/last-commit/agstack/OpenAgri-WeatherService.svg?style=flat)](https://github.com/agstack/OpenAgri-WeatherService/commits)
 
 
 Fast, reliable weather API with 5-day forecasts, agricultural indicators, UAV flight condition predictions, and spray condition forecasts.  
@@ -54,7 +54,7 @@ High-level next steps for the Weather Service:
 ## Clone repository:
 
 ```bash
-git clone https://github.com/openagri-eu/OpenAgri-WeatherService.git
+git clone https://github.com/agstack/OpenAgri-WeatherService.git
 cd OpenAgri-WeatherService
 cp env.example .env
 ```
@@ -170,7 +170,7 @@ Each step is rated `optimal`, `marginal` or `unsuitable`; the worst of these che
 
 - Interactive API docs: [http://127.0.0.1:8010/docs](http://127.0.0.1:8010/docs) (Swagger UI)  
 - Full OpenAPI specification (JSON + OCSM JSON-LD) available via endpoints  
-- Use [Swagger Editor](https://editor.swagger.io/) to explore the API specification  
+- The specification itself: [http://127.0.0.1:8010/openapi.json](http://127.0.0.1:8010/openapi.json)  
 
 ## Environment Variables
 
