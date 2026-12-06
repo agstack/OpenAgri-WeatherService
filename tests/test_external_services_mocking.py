@@ -4,7 +4,7 @@ Tests OpenWeatherMap and Open-Meteo API interactions with realistic mock respons
 """
 
 from datetime import date
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import HTTPError
@@ -111,7 +111,7 @@ class TestOpenWeatherMapApi:
             mock_http_get.side_effect = error
             with pytest.raises(SourceError) as exc_info:
                 await openweathermap_srv.get_weather_forecast5days(40.7128, -74.0060)
-            assert str(exc_info.value).startswith("Request to")
+            assert str(exc_info.value).startswith("OpenWeatherMap could not provide")
 
 
 class TestOpenMeteoApi:
@@ -241,3 +241,17 @@ class TestOpenMeteoApi:
                     end=date(2024, 1, 7),
                     variables=["temperature_2m_max"],
                 )
+
+
+@pytest.mark.asyncio
+async def test_no_api_key_gives_a_clear_message(monkeypatch):
+    """Without a key the client says what is missing instead of sending a request that fails."""
+    from src.core import config
+    from src.external_services.openweathermap import NO_KEY_MESSAGE, OpenWeatherMap
+
+    monkeypatch.setattr(config, "OPENWEATHERMAP_API_KEY", "")
+    api = OpenWeatherMap()
+    api.setup_dao(MagicMock(find_predictions_for_point=AsyncMock(return_value=None)))
+    with pytest.raises(SourceError) as error:
+        await api.get_predictions(50.0, 3.0)
+    assert str(error.value) == NO_KEY_MESSAGE

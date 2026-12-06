@@ -22,6 +22,19 @@ from src.core.exceptions import InvalidWeatherDataError, UAVModelNotFoundError
 
 logger = logging.getLogger(__name__)
 
+NO_KEY_MESSAGE = ("The weather service has no OpenWeatherMap API key: forecasts, spray and flight conditions need one. "
+                  "Set WEATHER_SRV_OPENWEATHERMAP_API_KEY (free keys at https://openweathermap.org/api).")
+
+
+def _request_failed(error: httpx.HTTPError, what: str) -> str:
+    """A message without the request address, which would include the API key."""
+    response = getattr(error, "response", None)
+    if response is not None and response.status_code == 401:
+        return "OpenWeatherMap refused the API key (401): check WEATHER_SRV_OPENWEATHERMAP_API_KEY."
+    status = f" (status {response.status_code})" if response is not None else ""
+    return f"OpenWeatherMap could not provide the {what}{status}; try again later."
+
+
 class SourceError(Exception):
    ...
 
@@ -65,13 +78,15 @@ class OpenWeatherMap():
             if predictions:
                 return predictions
 
+            if not config.OPENWEATHERMAP_API_KEY:
+                raise SourceError(NO_KEY_MESSAGE)
             point = await self.dao.find_or_create_point(lat, lon)
             url = f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}&appid={config.OPENWEATHERMAP_API_KEY}'
             openweathermap_json = await utils.http_get(url)
             predictions = await self.parseForecast5dayResponse(point, openweathermap_json)
         except httpx.HTTPError as httpe:
             logger.exception(httpe)
-            raise SourceError(f"Request to {httpe.request.url} was not successful") from httpe
+            raise SourceError(_request_failed(httpe, "forecast")) from httpe
         except Exception as e:
             logger.exception(e)
             raise e
@@ -201,6 +216,8 @@ class OpenWeatherMap():
             if weather_data:
                 return weather_data
 
+            if not config.OPENWEATHERMAP_API_KEY:
+                raise SourceError(NO_KEY_MESSAGE)
             point = await self.dao.find_or_create_point(lat, lon)
             url = f'{self.properties["endpointURI"]}/weather?units=metric&lat={lat}&lon={lon}&appid={config.OPENWEATHERMAP_API_KEY}'
             openweathermap_json = await utils.http_get(url)
@@ -209,7 +226,7 @@ class OpenWeatherMap():
             thi = utils.calculate_thi(temp, rh)
         except httpx.HTTPError as httpe:
             logger.exception(httpe)
-            raise SourceError(f"Request to {httpe.request} was not successful") from httpe
+            raise SourceError(_request_failed(httpe, "current weather")) from httpe
         except Exception as e:
             logger.exception(e)
             raise e

@@ -1,6 +1,7 @@
 import logging
 from typing import Annotated, List
 
+from src.external_services.openweathermap import SourceError
 from fastapi import APIRouter, Depends, Query, Request, HTTPException
 
 from src.api.deps import authenticate_request
@@ -30,6 +31,9 @@ async def get_weather_forecast5days(
 ):
     try:
         result = await request.app.weather_app.get_weather_forecast5days(lat, lon)
+    except SourceError as e:
+        # A clear reason (no API key, provider down): tell the caller instead of a bare 500.
+        raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:
         logger.exception(e)
         raise HTTPException(status_code=500)
@@ -95,6 +99,9 @@ async def get_thi(
 ):
     try:
         result = await request.app.weather_app.get_thi(lat, lon)
+    except SourceError as e:
+        # A clear reason (no API key, provider down): tell the caller instead of a bare 500.
+        raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:
         logger.exception(e)
         raise HTTPException(status_code=500)
@@ -114,6 +121,9 @@ async def get_thi_ld(
 ):
     try:
         result = await request.app.weather_app.get_thi(lat, lon, ocsm=True)
+    except SourceError as e:
+        # A clear reason (no API key, provider down): tell the caller instead of a bare 500.
+        raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:
         logger.exception(e)
         raise HTTPException(status_code=500)
