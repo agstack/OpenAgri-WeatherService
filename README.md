@@ -1,6 +1,6 @@
 # Weather Service
 
-[![License: EUPL-1.2](https://img.shields.io/badge/License-EUPL%201.2-blue.svg)](./LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](./LICENSE)
 ![Python](https://img.shields.io/badge/python-3.12+-blue)
 ![Docker](https://img.shields.io/badge/docker-ready-brightgreen)
 [![Last commit](https://img.shields.io/github/last-commit/farmOS/farmOS.svg?style=flat)](https://github.com/agstack/openagri-weatherservice/commits)
@@ -75,24 +75,31 @@ You’ll need your own API key to enable those calls.
 ## Build & Run the service
 
 ```bash
-docker compose up
+docker compose -f docker-compose-x86_64.yml up
 ```
+
+On ARM64 machines use `docker-compose-arm64.yml` instead. There is no default `docker-compose.yml`, so the `-f` option is needed.
+The compose files start MongoDB and the image `ghcr.io/${DOCKER_REGISTRY}/openagri-weatherservice:${TAG}`
+(`ghcr.io/openagri-eu/openagri-weatherservice:latest` with the values from `env.example`).
 
 By default, the API documentation is available at:
 
 http://127.0.0.1:8010/docs
 
+(the port is `WEATHER_SRV_PORT`, which `env.example` sets to `8010`)
+
 To build local docker image:
 ```bash
-docker compose up --build
+docker compose -f docker-compose-x86_64.yml up --build
 ```
 
 ## Authentication
 
-All API endpoints require a JWT.
+All API endpoints require a JWT, except the token endpoint and the `/api/v1/forecast/` endpoints.
+Setting `DISABLE_AUTH=true` turns the check off.
 
 ### Get a token
-Request a token using the dev credentials:
+Request a token using the dev credentials (this development endpoint issues a token for any username and password):
 
 ```bash
 curl -X 'POST' \
@@ -111,7 +118,7 @@ curl -X 'POST' \
 Pass the token as a Bearer header:
 ```bash
 TOKEN="<paste JWT here>"
-curl -s "http://127.0.0.1:8010/api/data/weather/?lat=35.0&lon=33.23/?lat=35.0&lon=33.23" \
+curl -s "http://127.0.0.1:8010/api/data/weather/?lat=35.0&lon=33.23" \
   -H "Authorization: Bearer $TOKEN"
 ```
 
@@ -123,6 +130,8 @@ Tip: In Swagger UI (/docs), click Authorize and paste `Bearer <JWT>`.
 
 - `GET /api/data/forecast5/?lat={lat}&lon={lon}` – 5-day forecast (3-hour intervals, JSON)  
 - `GET /api/linkeddata/forecast5/?lat={lat}&lon={lon}` – 5-day forecast (JSON-LD/OCSM)  
+- `GET /api/v1/forecast/hourly/?lat={lat}&lon={lon}&days={days}` – Hourly forecast from Open-Meteo (1–16 days, default 5)
+- `GET /api/v1/forecast/daily/irrigation/?lat={lat}&lon={lon}&days={days}` – Daily forecast for irrigation from Open-Meteo (1–16 days, default 16)
 
 ### Temperature-Humidity Index (THI)
 
@@ -131,8 +140,29 @@ Tip: In Swagger UI (/docs), click Authorize and paste `Bearer <JWT>`.
 
 ### UAV Flight Forecast
 
-- `GET /api/data/flight_forecast5/{uavmodel}/?lat={lat}&lon={lon}` – 5-day UAV forecast (by model)  
-- `GET /api/data/flight_forecast5/?lat={lat}&lon={lon}&uavmodels={model}&status_filter={status}` – 5-day UAV forecast (filterable)  
+- `GET /api/data/flight-forecast5/{uavmodel}/?lat={lat}&lon={lon}` – 5-day UAV forecast (by model)  
+- `GET /api/data/flight-forecast5/?lat={lat}&lon={lon}&uavmodels={model}&status_filter={status}` – 5-day UAV forecast (filterable; `status_filter` is `OK`, `MARGINAL` or `NOT OK`)  
+- `GET /api/linkeddata/flight-forecast5/` and `GET /api/linkeddata/flight-forecast5/{uavmodel}/` – the same in JSON-LD/OCSM
+- `GET /api/data/uav-models/` – Drone models the flight forecast knows
+
+Each 3-hour step is rated `OK`, `MARGINAL` or `NOT OK` against the drone's limits (operating temperature range,
+maximum wind speed, precipitation tolerance). The drone list is loaded at startup from `data/drone_registrations.csv`
+(mounted at `/data` by the compose files). Model names are matched regardless of case; unknown models are skipped,
+and the request returns 404 when none of the requested models is known.
+
+### Spray Condition Forecast
+
+- `GET /api/data/spray-forecast/?lat={lat}&lon={lon}` – 5-day spray forecast (3-hour intervals, JSON)
+- `GET /api/linkeddata/spray_forecast/?lat={lat}&lon={lon}` – 5-day spray forecast (JSON-LD/OCSM)
+- `GET /api/v1/forecast/hourly/spray/?lat={lat}&lon={lon}&days={days}` – Hourly spray forecast from Open-Meteo (1–16 days, default 5)
+
+Each step is rated `optimal`, `marginal` or `unsuitable`; the worst of these checks decides:
+
+- Temperature: below 4 °C unsuitable, 4–8 °C marginal, 8–18 °C optimal, 18–25 °C marginal, above 25 °C unsuitable
+- Wind: below 15 km/h optimal, 15–25 km/h marginal, above 25 km/h unsuitable
+- Precipitation: 0 mm optimal, up to 0.1 mm marginal, more unsuitable
+- Relative humidity: 60–85 % optimal, 45–60 % or 85–95 % marginal, otherwise unsuitable
+- Delta-T: 2–8 °C optimal, 0–2 °C or 8–10 °C marginal, otherwise unsuitable
 
 ### Current Weather
 
@@ -142,6 +172,7 @@ Tip: In Swagger UI (/docs), click Authorize and paste `Bearer <JWT>`.
 
 - `POST /api/v1/history/hourly/` - Hourly history
 - `POST /api/v1/history/daily/` - Daily history
+- `GET` / `POST /api/v1/locations/locations/` - List or add cached locations (`POST /api/v1/locations/locations/unique/` skips locations within `LOCATION_RADIUS_METERS` of a cached one)
 
 ---
 
@@ -154,32 +185,40 @@ Tip: In Swagger UI (/docs), click Authorize and paste `Bearer <JWT>`.
 ## Environment Variables
 
 All The following can be set in a `.env` file or as system environment variables. They can also be found in the 
-settings config file `src/core/config.py`. You can also check .env.example for getting skeleton of the env variables 
+settings config file `src/core/config.py`. You can also check `env.example` for getting skeleton of the env variables 
 to get started with
+
+With Docker Compose, the container gets only the variables listed under `environment:` in the compose file, and
+some of them are read from a differently named `.env` entry; that name is given in brackets below. The compose files
+do not pass `PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR`, `PUSH_SPRAY_F_TO_FARMCALENDAR`, `INTERVAL_HOURS_THI_TO_FARMCALENDAR`,
+the THI thresholds, `HISTORY_WEATHER_PROVIDER`, `CURRENT_WEATHER_DATA_CACHE_TIME` or `LOCATION_RADIUS_METERS`;
+add them there to change them. A variable left empty in `.env` reaches the container as an empty value, so the code
+default is not used (for example, set `GATEKEEPER_FARM_CALENDAR_API`, which `env.example` leaves empty).
 
 ### Database and Server settings
 
 We use MongoDB for storing historical weather data. Also MongoDb default port to be exposed is `27017`.
 
-- `WEATHER_SRV_DATABASE_URI` – Database connection URL (default: SQLite `mongodb://root:root@localhost:27017/`)
+- `WEATHER_SRV_DATABASE_URI` – Database connection URL (default: `mongodb://root:root@localhost:27017/`)
 - `WEATHER_SRV_DATABASE_NAME` - Database name (default: `openagridb`)
-- `WEATHER_SRV_HOST` – Host for the FastAPI server (default: `weathersrv`)
-- `WEATHER_SRV_PORT` – Port for the FastAPI server (default: `8000`)
+- `WEATHER_SRV_HOSTNAME` – Hostname under which Gatekeeper reaches this service, used when registering its routes (default: `weathersrv`)
+- `WEATHER_SRV_PORT` – Port for the FastAPI server (default: `8000`; `env.example` sets `8010`)
 
 ### Jwt and Security settings
 
 Which are typical default values for development and testing. For production, 
 you should change these to secure values and manage them safely. Gatekeeper for credentials is recommended.
 
-- `JWT_SECRET_KEY` – Secret key for signing JWTs (default: `some-key`)
-- `JWT_ALGORITHM` – Algorithm for JWT (default: `HS256`)
-- `CRYPT_CONTEXT_SCHEMES` – Password hashing schemes (default: `bcrypt`)
-- `ACCESS_TOKEN_EXPIRE_MINUTES` – Token expiry in minutes (default: `240`)
+- `JWT_KEY` (`.env`: `JWT_SIGNING_KEY`) – Secret key for signing JWTs (default: `some-key`)
+- `ALGORITHM` (`.env`: `JWT_ALG`) – Algorithm for JWT (default: `HS256`)
+- `CRYPT_CONTEXT_SCHEME` (`.env`: `JWT_CRYPT_CONTEXT_SCHEME`) – Password hashing scheme (default: `bcrypt`)
+- `ACCESS_TOKEN_EXPIRE_MINUTES` (`.env`: `JWT_ACCESS_TOKEN_EXPIRE_MINUTES`) – Token expiry in minutes (default: `240`)
+- `DISABLE_AUTH` – Set to `true` to accept requests without a JWT (default: `false`)
 
-- `GATEKEEPER_URL` – Gatekeeper service URL (default: ``)
-- `WEATHER_SRV_GATEKEEPER_USER` – Gatekeeper username (default: ``)
-- `WEATHER_SRV_GATEKEEPER_PASSWORD` – Gatekeeper password (default: ``)
-- `CURRENT_WEATHER_DATA_CACHE_TIME` - Time interval between location data is cached in hours, (default: `1`)
+- `GATEKEEPER_URL` (`.env`: `INTERNAL_GK_URL`) – Gatekeeper service URL; when set, the service registers its routes with Gatekeeper and runs the Farm Calendar jobs (default: ``)
+- `WEATHER_SRV_GATEKEEPER_USER` (`.env`: `GATEKEEPER_SUPERUSER_USERNAME`) – Gatekeeper username (default: ``)
+- `WEATHER_SRV_GATEKEEPER_PASSWORD` (`.env`: `GATEKEEPER_SUPERUSER_PASSWORD`) – Gatekeeper password (default: ``)
+- `CURRENT_WEATHER_DATA_CACHE_TIME` - How long, in hours, stored weather, UAV and spray forecast data is reused before it is fetched again, (default: `1`)
 
 ### External API Keys
 
@@ -187,15 +226,15 @@ Api keys for 3rd party services, Which the Weather Service uses to fetch weather
 Create free accounts to get your own keys, or use Gatekeeper to manage them.
 
 - `WEATHER_SRV_OPENWEATHERMAP_API_KEY` – OpenWeatherMap API key (required for some features)
-- `HISTORY_WEATHER_PROVIDER` - Weather data provider for historical data (default: `openmeteo`)
-- `GATEKEEPER_FARM_CALENDAR_API` - Gatekeeper Farm Calendar API key (default: `http://farmcalendar:8002/api/v1/`)
+- `HISTORY_WEATHER_PROVIDER` - Weather data provider for historical data and the `/api/v1/forecast/` endpoints (default and only supported value: `openmeteo`)
+- `GATEKEEPER_FARM_CALENDAR_API` - Farm Calendar API base URL (default: `http://farmcalendar:8002/api/v1/`)
 
 ### FARM Calendar settings
 Integrations to Farm calendar service for information on this visit 
 [OpenAgri-FarmCalendar](https://github.com/agstack/OpenAgri-FarmCalendar),This service allows for manual recording of: 
 farmers operations, farmers observations, parcels properties and recording of farms’ assets.
 
-For the usage examples you can check the implementations in `src/schedular.py`, Which contains various schedules, 
+For the usage examples you can check the implementations in `src/scheduler.py`, Which contains various schedules, 
 and appropriate debug messages.
 
 When Farm Calendar integration is enabled, the service can push THI observations, UAV flight forecasts,
@@ -203,11 +242,14 @@ spray forecasts, and THI heat-stress alerts for cached farm parcels. THI alerts 
 the THI value reaches the configured `minor` threshold or above, and each alert is linked to its source
 THI observation in Farm Calendar.
 
-- `PUSH_THI_TO_FARMCALENDAR` - Boolean value to push data to farm calendar, (default: `True`)
-- `PUSH_THI_ALERTS_TO_FARMCALENDAR` - Boolean value to enable scheduled THI heat-stress alerts in Farm Calendar, (default: disabled)
-- `PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR` - Push or Schedule UAV forcast to calendar, (default: `False`)
-- `PUSH_SPRAY_F_TO_FARMCALENDAR` - Push or Schedule spray forcast to calendar, (default: `False`)
-- `INTERVAL_HOURS_THI_TO_FARMCALENDAR` - Interval in hours between schedules, (default: `8`)
+The jobs run only when `GATEKEEPER_URL` is set. Each `PUSH_*` flag is on when it has any non-empty value
+(even `False`); leave it empty to turn it off.
+
+- `PUSH_THI_TO_FARMCALENDAR` - Push THI observations to farm calendar, (default: off; `env.example` sets `True`)
+- `PUSH_THI_ALERTS_TO_FARMCALENDAR` - Enable scheduled THI heat-stress alerts in Farm Calendar, (default: off)
+- `PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR` - Push UAV forecast to calendar every 5 days, only for parcels with drones in Farm Calendar, (default: off)
+- `PUSH_SPRAY_F_TO_FARMCALENDAR` - Push spray forecast to calendar every 5 days, (default: off)
+- `INTERVAL_HOURS_THI_TO_FARMCALENDAR` - Interval in hours between THI and THI alert pushes, (default: `8`)
 
 ### THI alert thresholds
 
@@ -223,8 +265,8 @@ These variables control the severity band used when `PUSH_THI_ALERTS_TO_FARMCALE
 Variables related to testings, server and Debug.
 
 - `LOGGING_LEVEL` - values can be `DEBUG` or `info` based on the testing level, (default: `INFO`)
-- `EXTRA_ALLOWED_HOSTS` - Allowed hosts for api communication, (Default: `*`)
-- `LOCATION_RADIUS_METERS`- The range from the current location to check the data for in meters, (default, `10000`)
+- `EXTRA_ALLOWED_HOSTS` (`.env`: `WEATHER_SRV_EXTRA_ALLOWED_HOSTS`) - Comma-separated hosts allowed in the `Host` header of api requests, (Default: `*`)
+- `LOCATION_RADIUS_METERS`- Radius in meters within which a cached location counts as already present, (default, `10000`)
 
 ---
 
@@ -233,29 +275,35 @@ Variables related to testings, server and Debug.
 ### Current Weather
 
 ```bash
-curl "http://127.0.0.1:8010/api/data/weather?lat=35.2&lon=33.3"
+curl "http://127.0.0.1:8010/api/data/weather/?lat=35.2&lon=33.3" \
+  -H "Authorization: Bearer $TOKEN"
 ```
 **Sample response:**
 
 ```json
 {
-  "temperature": 28.5,
-  "humidity": 62,
-  "wind_speed": 4.2,
-  "conditions": "Clear sky",
-  "timestamp": "2025-09-18T12:00:00Z"
+  "id": "3f2b6c1e-8a4d-4e2b-9c7a-1d2e3f4a5b6c",
+  "spatial_entity": {"location": {"type": "Point", "coordinates": [35.2, 33.3]}},
+  "data": {
+    "weather": [{"description": "clear sky"}],
+    "main": {"temp": 28.5, "humidity": 62, "pressure": 1012},
+    "wind": {"speed": 4.2},
+    "dt": 1758196800
+  }
 }
 ```
 
 ### 5-Day Forecast
 
 ```bash
-curl "http://127.0.0.1:8010/api/data/forecast5?lat=35.2&lon=33.3"
+curl "http://127.0.0.1:8010/api/data/forecast5/?lat=35.2&lon=33.3" \
+  -H "Authorization: Bearer $TOKEN"
 ```
 
 ### Daily history
 ```bash
-curl -X POST "http://127.0.0.1:8010/api/v1/history/daily" \
+curl -X POST "http://127.0.0.1:8010/api/v1/history/daily/" \
+  -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
     "lat": 35.0,
@@ -266,6 +314,18 @@ curl -X POST "http://127.0.0.1:8010/api/v1/history/daily" \
     "radius_km": 10
   }'
 ```
+
+## Running tests
+
+The tests mock MongoDB (`mongomock-motor`), so they run without a database:
+
+```bash
+pip install -r requirements.txt -r requirements-test.txt
+pytest
+```
+
+`pytest.ini` runs the `tests` folder with coverage of `src` (terminal report, `htmlcov/` and `coverage.xml`).
+The Docker image does not include the tests.
 
 ## Contributing
 
@@ -284,5 +344,5 @@ This project exists thanks to all the people who contribute.
 
 ## License
 
-This project is licensed under the European Union Public Licence (EUPL) v1.2.
-See the [European Union Public Licence](LICENSE) file for details.
+This project is licensed under the Apache License 2.0.
+See the [LICENSE](LICENSE) file for details.
