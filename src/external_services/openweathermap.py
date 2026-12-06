@@ -146,8 +146,8 @@ class OpenWeatherMap():
                     raise ValueError(f"Status name must be one of {[v.value for v in FlightStatus]}")
                 flystatuses = [fs for fs in flystatuses if fs.status in status_filter]
         except httpx.HTTPError as httpe:
-            logger.exception("Request to %s was not successful", httpe.request.url)
-            raise HTTPException(status_code=502, detail=f"Request to {httpe.request.url} was not successful") from httpe
+            logger.exception("OpenWeatherMap request failed")
+            raise HTTPException(status_code=502, detail=_request_failed(httpe, "flight conditions")) from httpe
         except InvalidWeatherDataError as iwd:
             raise HTTPException(status_code=500, detail="Invalid weather data received from OpenWeatherMaps") from iwd
         except UAVModelNotFoundError as uavnf:
@@ -172,8 +172,8 @@ class OpenWeatherMap():
         try:
             flystatuses = await self.ensure_forecast_for_uavs_and_location(lat, lon, [uavmodel])
         except httpx.HTTPError as httpe:
-            logger.exception("Request to %s was not successful", httpe.request.url)
-            raise HTTPException(status_code=502, detail=f"Request to {httpe.request.url} was not successful") from httpe
+            logger.exception("OpenWeatherMap request failed")
+            raise HTTPException(status_code=502, detail=_request_failed(httpe, "flight conditions")) from httpe
         except InvalidWeatherDataError as iwd:
             raise HTTPException(status_code=500, detail="Invalid weather data received from OpenWeatherMaps") from iwd
         except UAVModelNotFoundError as uavnf:
@@ -192,8 +192,8 @@ class OpenWeatherMap():
         try:
             forecasts = await self.ensure_spray_forecast_for_location(lat, lon)
         except httpx.HTTPError as httpe:
-            logger.exception("Request to %s was not successful", httpe.request.url)
-            raise HTTPException(status_code=502, detail=f"Request to {httpe.request.url} was not successful") from httpe
+            logger.exception("OpenWeatherMap request failed")
+            raise HTTPException(status_code=502, detail=_request_failed(httpe, "spray conditions")) from httpe
         except InvalidWeatherDataError as iwd:
             raise HTTPException(status_code=500, detail="Invalid weather data received from OpenWeatherMaps") from iwd
         except UAVModelNotFoundError as uavnf:
@@ -285,6 +285,8 @@ class OpenWeatherMap():
             return results if return_existing else []
 
         # Fetch forecast from OpenWeatherMap only once
+        if not config.OPENWEATHERMAP_API_KEY:
+            raise HTTPException(status_code=503, detail=NO_KEY_MESSAGE)
         url = f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}&appid={config.OPENWEATHERMAP_API_KEY}'
         openweathermap_json = await utils.http_get(url)
         forecast5 = openweathermap_json
@@ -341,6 +343,8 @@ class OpenWeatherMap():
         return results
 
     async def _generate_spray_forecasts(self, lat: float, lon: float, save_to_db=True) -> List[SprayForecast]:
+        if not config.OPENWEATHERMAP_API_KEY:
+            raise HTTPException(status_code=503, detail=NO_KEY_MESSAGE)
         url = f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}&appid={config.OPENWEATHERMAP_API_KEY}'
         openweathermap_json = await utils.http_get(url)
 

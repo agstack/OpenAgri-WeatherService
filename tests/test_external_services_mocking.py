@@ -255,3 +255,17 @@ async def test_no_api_key_gives_a_clear_message(monkeypatch):
     with pytest.raises(SourceError) as error:
         await api.get_predictions(50.0, 3.0)
     assert str(error.value) == NO_KEY_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_no_api_key_spray_forecast_answers_503(monkeypatch):
+    """The spray forecast, which reaches OpenWeatherMap on its own path, gives the same clear answer."""
+    from fastapi import HTTPException
+    from src.core import config
+    from src.external_services.openweathermap import NO_KEY_MESSAGE, OpenWeatherMap
+
+    monkeypatch.setattr(config, "OPENWEATHERMAP_API_KEY", "")
+    api = OpenWeatherMap()
+    with pytest.raises(HTTPException) as error:
+        await api._generate_spray_forecasts(50.0, 3.0, save_to_db=False)
+    assert error.value.status_code == 503 and error.value.detail == NO_KEY_MESSAGE
