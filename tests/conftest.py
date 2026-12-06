@@ -1,3 +1,8 @@
+import os
+
+# The settings module requires a signing key; the tests use a throwaway one.
+os.environ.setdefault("JWT_KEY", "test-signing-key-not-a-secret")
+
 """
 Pytest configuration and shared fixtures for all tests.
 This file is automatically loaded by pytest.

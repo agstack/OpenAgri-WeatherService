@@ -94,7 +94,10 @@ THI_THRESHOLD_CRITICAL = float(os.environ.get('THI_THRESHOLD_CRITICAL', 89.0))
 
 # JWT
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.environ.get('ACCESS_TOKEN_EXPIRE_MINUTES', '240'))
-KEY = os.environ.get('JWT_KEY', 'some-key')
+KEY = os.environ.get('JWT_KEY', '')
 ALGORITHM = os.environ.get('ALGORITHM', 'HS256')
 CRYPT_CONTEXT_SCHEME = os.environ.get('CRYPT_CONTEXT_SCHEME', 'bcrypt')
 DISABLE_AUTH = os.environ.get('DISABLE_AUTH', 'false').lower() == 'true'
+if not KEY and not DISABLE_AUTH:
+    raise RuntimeError("JWT_KEY is not set: give it the GateKeeper's signing key (JWT_SIGNING_KEY), "
+                       "or set DISABLE_AUTH=true for a service without authentication.")
