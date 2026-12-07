@@ -15,7 +15,7 @@ from src.core.security import create_gk_jwt_tokens
 from src import utils
 from src.core.dao import Dao
 from src.api.api import data_router
-from src.api.api_v1.api import api_router
+from src.api.api_v1.api import ENDPOINT_ROUTERS, api_router
 from src.external_services.openweathermap import OpenWeatherMap
 from src.openagri_services.gatekeeper_service import GatekeeperServiceClient
 from src.openagri_services.farmcalendar_service import FarmCalendarServiceClient
@@ -23,6 +23,24 @@ import src.scheduler as scheduler
 
 
 logger = logging.getLogger(__name__)
+
+API_V1_PREFIX = "/api/v1"
+
+
+def routes_to_register() -> list[tuple[str, set]]:
+    """
+    (path, methods) of every route the service serves, read from its routers; FastAPI 0.13x and later no longer
+    copies included routes into app.routes.
+    """
+    routes = [(route.path, route.methods) for route in data_router.routes if isinstance(route, APIRoute)]
+    routes += [
+        (API_V1_PREFIX + prefix + route.path, route.methods)
+        for prefix, router, _ in ENDPOINT_ROUTERS
+        for route in router.routes
+        if isinstance(route, APIRoute)
+    ]
+    return routes
+
 
 class Application(fastapi.FastAPI):
 
@@ -52,8 +70,8 @@ class Application(fastapi.FastAPI):
             app.dao.db.close()
             logger.debug("Database closed!")
 
-        self.add_event_handler(event_type="startup", func=partial(db_up, app=self))
-        self.add_event_handler(event_type='shutdown', func=partial(db_down, app=self))
+        self.router.add_event_handler(event_type="startup", func=partial(db_up, app=self))
+        self.router.add_event_handler(event_type='shutdown', func=partial(db_down, app=self))
         return Dao(AsyncIOMotorClient(config.DATABASE_URI))
 
     def setup_routes(self):
@@ -61,7 +79,7 @@ class Application(fastapi.FastAPI):
         async def add_router(app: Application):
             logger.debug("Setup routes")
             app.include_router(data_router)
-            app.include_router(api_router, prefix='/api/v1')
+            app.include_router(api_router, prefix=API_V1_PREFIX)
             logger.debug("Routes added!")
 
         async def register_routes(app: Application):
@@ -74,18 +92,18 @@ class Application(fastapi.FastAPI):
             service_directory = await gk_client.gk_service_directory()
             logging.debug("Fetched service directory: %s", service_directory)
 
-            app_routes = [route for route in app.routes if isinstance(route, APIRoute)]
+            app_routes = routes_to_register()
             logging.debug("App routes: %s", app_routes)
 
             existing_endpoints = {entry["endpoint"]: entry for entry in service_directory}
-            for route in app_routes:
-                relative_path = route.path.lstrip("/")
+            for path, methods in app_routes:
+                relative_path = path.lstrip("/")
                 if relative_path not in existing_endpoints:
                     service_data = {
                         "base_url": f"http://{config.WEATHER_SRV_HOSTNAME}:{config.WEATHER_SRV_PORT}/",
                         "service_name": "weather_data",
                         "endpoint": relative_path,
-                        "methods": list(route.methods),
+                        "methods": list(methods),
                     }
                     response = await gk_client.gk_service_register(service_data)
                     logging.info("Registered new service: %s", response)
@@ -93,9 +111,9 @@ class Application(fastapi.FastAPI):
             await gk_client.gk_logout(app.state.refresh_token)
 
 
-        self.add_event_handler(event_type="startup", func=partial(add_router, app=self))
+        self.router.add_event_handler(event_type="startup", func=partial(add_router, app=self))
         if config.GATEKEEPER_URL:
-            self.add_event_handler(event_type="startup", func=partial(register_routes, app=self))
+            self.router.add_event_handler(event_type="startup", func=partial(register_routes, app=self))
         return
 
 
@@ -105,7 +123,7 @@ class Application(fastapi.FastAPI):
         async def add_dao(app: Application):
             app.weather_app.setup_dao(app.dao)
 
-        self.add_event_handler(event_type="startup", func=partial(add_dao, app=self))
+        self.router.add_event_handler(event_type="startup", func=partial(add_dao, app=self))
         return OpenWeatherMap()
 
     def setup_uavs(self):
@@ -116,7 +134,7 @@ class Application(fastapi.FastAPI):
             if os.path.isfile(csv_path):
                 await utils.load_uavs_from_csv(csv_path)
 
-        self.add_event_handler(event_type="startup", func=partial(load_uavs_from_csv))
+        self.router.add_event_handler(event_type="startup", func=partial(load_uavs_from_csv))
         return OpenWeatherMap()
 
     def setup_openapi(self):
@@ -133,7 +151,7 @@ class Application(fastapi.FastAPI):
             )
             app.openapi_schema = openapi_schema
 
-        self.add_event_handler(event_type="startup", func=partial(add_openapi_schema, app=self))
+        self.router.add_event_handler(event_type="startup", func=partial(add_openapi_schema, app=self))
         return
 
     def setup_middlewares(self):
@@ -161,7 +179,7 @@ class Application(fastapi.FastAPI):
                 # jobs for any locations that were cached before this restart.
                 await scheduler.schedule_cached_location_jobs()
 
-        self.add_event_handler(event_type="startup", func=partial(start_scheduler, app=self))
+        self.router.add_event_handler(event_type="startup", func=partial(start_scheduler, app=self))
         return
 
     async def setup_authentication_tokens(self):
