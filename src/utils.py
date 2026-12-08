@@ -122,10 +122,10 @@ def number_to_base32_string(num: float) -> str:
     '''
     # Convert the number to a byte array
     byte_array = struct.pack('>q', num)  # Use '>q' for long long (8 bytes)
-    
+
     # Encode the byte array using base32
     base32_encoded = base64.b32encode(byte_array).decode('utf-8').rstrip('=')
-    
+
     return base32_encoded
 
 

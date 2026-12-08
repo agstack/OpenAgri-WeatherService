@@ -43,7 +43,7 @@ async def get_location_by_coordinates(
     """The cached location at exactly these coordinates; 404 when there is none."""
     point = {"type": "Point", "coordinates": [lon, lat]}
     location = await CachedLocation.find_one(CachedLocation.location == point)
-    
+
     if not location:
         raise HTTPException(status_code=404, detail="Location not found")
 
@@ -101,12 +101,12 @@ async def add_locations(data: CachedLocationsIn):
 
     return [
         CachedLocationOut(
-            id=str(l.id),
-            name=l.name,
-            lat=l.location["coordinates"][1],
-            lon=l.location["coordinates"][0],
-            created_at=str(l.created_at)
-        ) for l in result
+            id=str(loc.id),
+            name=loc.name,
+            lat=loc.location["coordinates"][1],
+            lon=loc.location["coordinates"][0],
+            created_at=str(loc.created_at)
+        ) for loc in result
     ]
 
 @router.post("/locations/unique/", dependencies=[Depends(authenticate_request)], response_model=List[CachedLocationOut])

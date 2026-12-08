@@ -322,7 +322,7 @@ The Docker image does not include the tests.
 
 We welcome first-time contributions!
 
-See our [Contributing Guide](CONTRIBUTE.md)
+See the [contributing guide](CONTRIBUTING.md): it explains how to run the tests (`python -m pytest`) and the code checks (`ruff check .`), which GitHub runs on every push and pull request. Please report security problems privately, as described in [SECURITY.md](SECURITY.md), and follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 You can also open an issue to discuss ideas.
 

@@ -434,7 +434,7 @@ class OpenWeatherMap():
                     extracted_element['period'][key] = utils.extract_value_from_dict_path(e, path)
                 for key, path in self.properties['extracted_schema']['measurements'].items():
                     extracted_element['measurements'][key] = utils.extract_value_from_dict_path(e, path)
-                    if extracted_element['measurements'][key] == None:
+                    if extracted_element['measurements'][key] is None:
                         continue
                     prediction = await Prediction(
                         value=extracted_element['measurements'][key],
