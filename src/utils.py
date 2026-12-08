@@ -250,28 +250,12 @@ async def evaluate_flight_conditions(uav: UAVModel, weather: dict) -> FlightStat
     if wind >= uav.max_wind_speed * 0.8 or rain > 0:
         return FlightStatus.MARGINAL
 
-    # Temperature check
-    if temp < uav.min_operating_temp or temp > uav.max_operating_temp:
-        return FlightStatus.NOT_OK
-
-    # Wind speed check
-    if wind > uav.max_wind_speed:
-        return FlightStatus.NOT_OK
-
-    # Precipitation check
-    if rain > uav.precipitation_tolerance:
-        return FlightStatus.NOT_OK
-
-    # Marginal check on wind speed
-    if wind >= uav.max_wind_speed * 0.8:
-        return FlightStatus.MARGINAL
-
     # Additional check for high probability of rain and UAVs with 0 mm/h tolerance
     if precipitation_prob > 0.7 and uav.precipitation_tolerance == 0:
         return FlightStatus.MARGINAL
     if precipitation_prob > 0.7 and uav.precipitation_tolerance * 0.8 <= rain:
         return FlightStatus.MARGINAL
-    
+
     return FlightStatus.OK
 
 #   Evaluate spray conditions based on weather data
@@ -288,53 +272,61 @@ async def evaluate_flight_conditions(uav: UAVModel, weather: dict) -> FlightStat
 #   Returns:
 #   - tuple: (SprayStatus enum value, dictionary of individual parameter statuses)
 #
-def evaluate_spray_conditions(temp, wind, precipitation, humidity, delta_t):
-    status = {}
-
-    # Temperature Check. Below 4 °C there is a risk of frost and sprays barely work on cold plants;
+def _temperature_status(temp) -> SprayStatus:
+    # Below 4 °C there is a risk of frost and sprays barely work on cold plants;
     # 4-8 °C is marginal; 8-18 °C is the best range; above 25 °C droplets evaporate quickly.
     if temp < 4:
-        status["temperature_status"] = SprayStatus.UNSUITABLE
-    elif temp < 8:
-        status["temperature_status"] = SprayStatus.MARGINAL
-    elif temp < 18:
-        status["temperature_status"] = SprayStatus.OPTIMAL
-    elif temp <= 25:
-        status["temperature_status"] = SprayStatus.MARGINAL
-    else:
-        status["temperature_status"] = SprayStatus.UNSUITABLE
+        return SprayStatus.UNSUITABLE
+    if temp < 8:
+        return SprayStatus.MARGINAL
+    if temp < 18:
+        return SprayStatus.OPTIMAL
+    if temp <= 25:
+        return SprayStatus.MARGINAL
+    return SprayStatus.UNSUITABLE
 
-    # Wind Speed Check
+
+def _wind_status(wind) -> SprayStatus:
     if wind < 15:
-        status["wind_status"] = SprayStatus.OPTIMAL
-    elif 15 <= wind <= 25:
-        status["wind_status"] = SprayStatus.MARGINAL
-    else:
-        status["wind_status"] = SprayStatus.UNSUITABLE
+        return SprayStatus.OPTIMAL
+    if 15 <= wind <= 25:
+        return SprayStatus.MARGINAL
+    return SprayStatus.UNSUITABLE
 
-    # Precipitation Check
+
+def _precipitation_status(precipitation) -> SprayStatus:
     if precipitation == 0:
-        status["precipitation_status"] = SprayStatus.OPTIMAL
-    elif 0 < precipitation <= 0.1:
-        status["precipitation_status"] = SprayStatus.MARGINAL
-    else:
-        status["precipitation_status"] = SprayStatus.UNSUITABLE
+        return SprayStatus.OPTIMAL
+    if 0 < precipitation <= 0.1:
+        return SprayStatus.MARGINAL
+    return SprayStatus.UNSUITABLE
 
-    # Humidity Check
+
+def _humidity_status(humidity) -> SprayStatus:
     if 60 <= humidity <= 85:
-        status["humidity_status"] = SprayStatus.OPTIMAL
-    elif 45 <= humidity < 60 or 85 < humidity <= 95:
-        status["humidity_status"] = SprayStatus.MARGINAL
-    else:
-        status["humidity_status"] = SprayStatus.UNSUITABLE
+        return SprayStatus.OPTIMAL
+    if 45 <= humidity < 60 or 85 < humidity <= 95:
+        return SprayStatus.MARGINAL
+    return SprayStatus.UNSUITABLE
 
-    # Delta T Check
+
+def _delta_t_status(delta_t) -> SprayStatus:
     if 2 <= delta_t <= 8:
-        status["delta_t_status"] = SprayStatus.OPTIMAL
-    elif 0 <= delta_t < 2 or 8 < delta_t <= 10:
-        status["delta_t_status"] = SprayStatus.MARGINAL
-    else:
-        status["delta_t_status"] = SprayStatus.UNSUITABLE
+        return SprayStatus.OPTIMAL
+    if 0 <= delta_t < 2 or 8 < delta_t <= 10:
+        return SprayStatus.MARGINAL
+    return SprayStatus.UNSUITABLE
+
+
+def evaluate_spray_conditions(temp, wind, precipitation, humidity, delta_t):
+    # One status per measurement, in this order (the answer lists them so), then the worst of them overall.
+    status = {
+        "temperature_status": _temperature_status(temp),
+        "wind_status": _wind_status(wind),
+        "precipitation_status": _precipitation_status(precipitation),
+        "humidity_status": _humidity_status(humidity),
+        "delta_t_status": _delta_t_status(delta_t),
+    }
 
     # Determine overall spray condition
     if SprayStatus.UNSUITABLE in status.values():
@@ -345,7 +337,6 @@ def evaluate_spray_conditions(temp, wind, precipitation, humidity, delta_t):
         spray_condition = SprayStatus.OPTIMAL
 
     return spray_condition, status
-
 
 
 def normalise_model_name(name: str) -> str:
