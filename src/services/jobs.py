@@ -1,3 +1,5 @@
+"""The daily update of a cached location's weather history."""
+
 from datetime import date, timedelta, datetime, timezone
 
 from src.core import dao
@@ -6,6 +8,9 @@ from src.models.history_data import HourlyHistory, HourlyObservation
 
 
 async def update_sliding_window(lat: float, lon: float, variables: dict[str, list[str]]):
+    """Moves the location's history one day on: adds yesterday's daily and hourly values and drops those
+    older than 32 days.
+    """
     provider = WeatherClientFactory.get_provider()
     today = date.today()
     yesterday = today - timedelta(days=1)

@@ -1,3 +1,5 @@
+"""Drone models and their flight condition forecasts."""
+
 from datetime import datetime
 from enum import Enum
 from typing import Dict
@@ -9,11 +11,13 @@ from src.models.point import GeoJSON
 
 
 class FlightStatus(str, Enum):
+    """Whether a drone can fly in the forecast weather."""
     OK = "OK"
     NOT_OK = "NOT OK"
     MARGINAL = "MARGINAL"
 
 class FlyStatus(Document):
+    """The flight conditions of a drone model at a location and time."""
     created_at: datetime = Field(default_factory=datetime.now)
     timestamp: datetime
     uav_model: str
@@ -23,6 +27,7 @@ class FlyStatus(Document):
     weather_params: Dict[str, float]
 
     class Config:
+        """Enums are stored by value; an example for the API description."""
         use_enum_values = True
         json_schema_extra = {
             "example": {
@@ -47,10 +52,12 @@ class FlyStatus(Document):
         }
 
     class Settings:
+        """The collection."""
         name = "fly_status"
 
 
 class UAVModel(Document):
+    """A drone model with its operating limits (temperature, wind, rain)."""
     model: str
     manufacturer: str
     min_operating_temp: float
@@ -60,7 +67,9 @@ class UAVModel(Document):
     notes: str | None = None
 
     class Config:
+        """Enums are stored by value."""
         use_enum_values = True
 
     class Settings:
+        """The collection."""
         name = "uav_models"

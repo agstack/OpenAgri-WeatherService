@@ -1,3 +1,5 @@
+"""Schemas of drone models and their flight forecast."""
+
 from datetime import datetime
 from typing import Dict, List
 
@@ -6,6 +8,7 @@ from pydantic import BaseModel
 from src.schemas.point import GeoJSONOut
 
 class FlightStatusForecastResponse(BaseModel):
+    """The flight status of a drone model at a location and time, with the weather it was decided from."""
     timestamp: datetime
     uav_model: str
     status: str
@@ -14,6 +17,7 @@ class FlightStatusForecastResponse(BaseModel):
     weather_params: Dict[str, float]
 
 class FlightForecastListResponse(BaseModel):
+    """A list of flight forecasts."""
     forecasts: List[FlightStatusForecastResponse]
 
 

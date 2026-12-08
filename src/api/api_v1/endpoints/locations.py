@@ -1,3 +1,5 @@
+"""Locations whose past month of weather is kept (cached) and refreshed daily."""
+
 import logging
 from typing import List
 
@@ -19,6 +21,7 @@ router = APIRouter()
 
 @router.get("/locations/", dependencies=[Depends(authenticate_request)], response_model=List[CachedLocationOut])
 async def list_locations():
+    """Every cached location."""
     docs = await CachedLocation.find_all().to_list()
     return [
         CachedLocationOut(
@@ -30,11 +33,14 @@ async def list_locations():
         ) for doc in docs
     ]
 
-@router.get("/locations/by-coordinates/", dependencies=[Depends(authenticate_request)], response_model=CachedLocationOut)
+@router.get(
+    "/locations/by-coordinates/", dependencies=[Depends(authenticate_request)], response_model=CachedLocationOut
+)
 async def get_location_by_coordinates(
     lat: float = Query(..., description="Latitude"),
     lon: float = Query(..., description="Longitude"),
 ):
+    """The cached location at exactly these coordinates; 404 when there is none."""
     point = {"type": "Point", "coordinates": [lon, lat]}
     location = await CachedLocation.find_one(CachedLocation.location == point)
     
@@ -55,6 +61,7 @@ async def check_location_exists(
     lon: float,
     radius: int = Depends(lambda: config.LOCATION_RADIUS_METERS),
 ):
+    """The cached location within the radius of these coordinates; 404 when there is none."""
     nearby = await dao.find_location_nearby(lat, lon, radius)
     if not nearby:
         raise HTTPException(status_code=404, detail="Location not found")
@@ -70,6 +77,10 @@ async def check_location_exists(
 
 @router.post("/locations/", dependencies=[Depends(authenticate_request)], response_model=List[CachedLocationOut])
 async def add_locations(data: CachedLocationsIn):
+    """Adds the locations not cached yet and caches their past month of weather.
+
+    A location whose weather can't be fetched is taken out again and left out of the answer.
+    """
     result = []
 
     for loc in data.locations:
@@ -100,6 +111,9 @@ async def add_locations(data: CachedLocationsIn):
 
 @router.post("/locations/unique/", dependencies=[Depends(authenticate_request)], response_model=List[CachedLocationOut])
 async def add_unique_locations(data: CachedLocationsIn):
+    """Adds the locations with no cached location nearby, caches their past month of weather and schedules the
+    daily update. A location whose weather can't be fetched is taken out again; 409 when none was added.
+    """
     added = []
 
     for loc in data.locations:
@@ -151,6 +165,7 @@ async def add_unique_locations(data: CachedLocationsIn):
 
 @router.delete("/locations/{location_id}/", dependencies=[Depends(authenticate_request)])
 async def delete_location(location_id: str):
+    """Deletes a cached location, its weather history and its daily update; 404 when there is none."""
     loc = await CachedLocation.get(location_id)
     if not loc:
         raise HTTPException(status_code=404, detail="Location not found")

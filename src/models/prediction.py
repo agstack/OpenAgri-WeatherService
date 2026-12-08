@@ -1,3 +1,5 @@
+"""Forecast predictions."""
+
 from uuid import UUID, uuid4
 from datetime import datetime
 
@@ -8,6 +10,7 @@ from src.models.point import Point
 
 
 class Prediction(Document):
+    """One forecast value (such as ambient_temperature) for a point and time."""
     id: UUID = Field(default_factory=uuid4)
     value: float
     created_at: datetime = Field(default_factory=datetime.now)
@@ -19,6 +22,7 @@ class Prediction(Document):
 
 
     class Config:
+        """Enums are stored by value; an example for the API description."""
         use_enum_values = True
         json_schema_extra = {
             "example": {
@@ -42,4 +46,5 @@ class Prediction(Document):
         }
 
     class Settings:
+        """The collection."""
         name = "predictions"

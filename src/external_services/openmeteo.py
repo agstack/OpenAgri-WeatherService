@@ -1,3 +1,5 @@
+"""The Open-Meteo client: past weather (archive API) and forecasts, as the service's observation schemas."""
+
 import logging
 from fastapi import HTTPException
 import httpx
@@ -11,24 +13,29 @@ from src.schemas.history_data import DailyObservationOut, HourlyObservationOut
 logger = logging.getLogger(__name__)
 
 class WeatherProvider(Protocol):
+    """What a weather provider offers; Open-Meteo is the one in use."""
     async def get_hourly_history(
             self, lat: float, lon: float, start: date, end: date, variables: List[str]
     ) -> List[HourlyObservationOut]:
+        """Hourly past values of the variables for a period."""
         ...
 
     async def get_daily_history(
             self, lat: float, lon: float, start: date, end: date, variables: List[str]
     ) -> List[DailyObservationOut]:
+        """Daily past values of the variables for a period."""
         ...
 
     async def get_hourly_forecast(
             self, lat: float, lon: float, days: int = 5
     ) -> List[HourlyObservationOut]:
+        """The hourly forecast for `days` days."""
         ...
 
     async def get_daily_forecast(
             self, lat: float, lon: float, days: int = 16
     ) -> List[DailyObservationOut]:
+        """The daily forecast for `days` days."""
         ...
 
 
@@ -45,12 +52,12 @@ def _upstream_reason(response: httpx.Response) -> str:
 
 
 class OpenMeteoClient:
+    """Open-Meteo's archive and forecast APIs (no API key needed)."""
     BASE_URL = "https://archive-api.open-meteo.com/v1/archive"
     FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
     async def _fetch_data(self, params: dict, url: Optional[str] = None) -> dict:
-        """
-        Fetch data from the Open-Meteo API.
+        """Fetch data from the Open-Meteo API.
 
         Upstream problems become clear HTTP errors instead of a 500:
         400 when Open-Meteo refuses the request itself (e.g. a date outside its range),
@@ -93,7 +100,10 @@ class OpenMeteoClient:
                 detail="Open-Meteo sent a response that could not be read.",
             ) from e
 
-    async def get_hourly_history(self, lat: float, lon: float, start: date, end: date, variables: List[str]) -> List[HourlyObservationOut]:
+    async def get_hourly_history(
+        self, lat: float, lon: float, start: date, end: date, variables: List[str]
+    ) -> List[HourlyObservationOut]:
+        """Hourly past values of the variables from the archive, for the days from `start` to `end`."""
         params = {
             "latitude": lat,
             "longitude": lon,
@@ -113,7 +123,10 @@ class OpenMeteoClient:
 
         return results
 
-    async def get_daily_history(self, lat: float, lon: float, start: date, end: date, variables: List[str]) -> List[DailyObservationOut]:
+    async def get_daily_history(
+        self, lat: float, lon: float, start: date, end: date, variables: List[str]
+    ) -> List[DailyObservationOut]:
+        """Daily past values of the variables from the archive, for the days from `start` to `end`."""
         params = {
             "latitude": lat,
             "longitude": lon,
@@ -133,7 +146,10 @@ class OpenMeteoClient:
 
         return results
 
-    async def get_single_day_history(self, lat: float, lon: float, day: date, variables: dict[str, List[str]]) -> tuple[List[HourlyObservationOut], List[DailyObservationOut]]:
+    async def get_single_day_history(
+        self, lat: float, lon: float, day: date, variables: dict[str, List[str]]
+    ) -> tuple[List[HourlyObservationOut], List[DailyObservationOut]]:
+        """The hourly and the daily values of one day."""
         hourly = await self.get_hourly_history(lat, lon, day, day, variables.get("hourly", []))
         daily = await self.get_daily_history(lat, lon, day, day, variables.get("daily", []))
         return hourly, daily
@@ -221,9 +237,7 @@ class OpenMeteoClient:
     async def get_daily_forecast(
         self, lat: float, lon: float, days: int = 16
     ) -> List[DailyObservationOut]:
-        """
-        Fetch daily weather forecast for irrigation planning from the
-        Open-Meteo **Forecast** API.
+        """Fetch daily weather forecast for irrigation planning from the Open-Meteo **Forecast** API.
 
         Returns one :class:`DailyObservationOut` per day with:
         - precipitation_sum (mm)
@@ -275,12 +289,13 @@ class OpenMeteoClient:
         return results
 
 
-# Factory using environment variable
 class WeatherClientFactory:
+    """Chooses the weather provider by the HISTORY_WEATHER_PROVIDER setting (only openmeteo is supported)."""
     _provider: Optional[WeatherProvider] = None
 
     @classmethod
     def get_provider(cls) -> WeatherProvider:
+        """The weather provider to use, made once; ValueError for an unsupported one."""
         if cls._provider is None:
             provider_name = config.HISTORY_WEATHER_PROVIDER
             if provider_name == "openmeteo":

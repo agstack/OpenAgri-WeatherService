@@ -1,3 +1,5 @@
+"""Puts the endpoint routers together under their prefixes."""
+
 from fastapi import APIRouter
 from .endpoints import auth, locations, history, forecast
 

@@ -1,5 +1,4 @@
-"""
-Hourly forecast endpoints.
+"""Hourly forecast endpoints.
 
 Returns all 24 hours of the current day (past and future) plus the
 following days, one record per hour.  No past-hour filtering is applied
@@ -49,9 +48,7 @@ async def get_hourly_forecast(
         description="Number of days (including today)",
     ),
 ):
-    """
-    Returns **hourly** weather data from 00:00 of today through 23:00
-    of the last forecast day.
+    """Returns **hourly** weather data from 00:00 of today through 23:00 of the last forecast day.
 
     Unlike the legacy ``/api/data/forecast5/`` endpoint:
 
@@ -98,9 +95,7 @@ async def get_hourly_spray_forecast(
         description="Number of days (including today)",
     ),
 ):
-    """
-    Evaluates **hourly** spray conditions from 00:00 of today through 23:00
-    of the last forecast day.
+    """Evaluates **hourly** spray conditions from 00:00 of today through 23:00 of the last forecast day.
 
     Each hour is individually assessed for temperature, wind, humidity,
     precipitation and delta-T to produce an ``optimal``, ``marginal``,
@@ -136,7 +131,8 @@ async def get_hourly_spray_forecast(
         # choose to evaluate spray conditions with the available data and mark the missing
         # variables in the detailed status.
         if temp is None or humidity is None or wind_ms is None:
-            logger.warning(f"Missing essential weather data for hour {obs.timestamp}: temp={temp}, humidity={humidity}, wind_ms={wind_ms}")
+            logger.warning(f"Missing essential weather data for hour {obs.timestamp}: temp={temp}, "
+                           f"humidity={humidity}, wind_ms={wind_ms}")
             spray_condition = "unknown"
             status_details = {
                 "temperature": temp if temp is not None else "missing",
@@ -190,8 +186,7 @@ async def get_daily_irrigation_forecast(
         description="Number of forecast days (including today)",
     ),
 ):
-    """
-    Returns **daily** weather data optimized for smart irrigation systems.
+    """Returns **daily** weather data optimized for smart irrigation systems.
 
     Variables returned per day:
     - **precipitation_sum** – total precipitation (mm)

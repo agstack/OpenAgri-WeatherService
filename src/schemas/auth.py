@@ -1,6 +1,8 @@
+"""Schemas of tokens."""
+
 from pydantic import BaseModel
 
 
-# Schema to represent JWT token to user
 class AuthToken(BaseModel):
+    """A token given to a user."""
     jwt_token: str

@@ -1,3 +1,5 @@
+"""Current weather readings."""
+
 from datetime import datetime
 from typing import Optional
 from uuid import UUID, uuid4
@@ -9,6 +11,7 @@ from src.models.point import Point
 
 
 class WeatherData(Document):
+    """The current weather at a point (OpenWeatherMap's answer) and its THI."""
     id: UUID = Field(default_factory=uuid4)
     created_at: datetime = Field(default_factory=datetime.now) # type: ignore
     spatial_entity: Point
@@ -16,6 +19,7 @@ class WeatherData(Document):
     thi: Optional[float] = None
 
     class Config:
+        """Enums are stored by value; an example for the API description."""
         use_enum_values = True
         json_schema_extra = {
             "example": {
@@ -33,4 +37,5 @@ class WeatherData(Document):
         }
 
     class Settings:
+        """The collection."""
         name = "weather_data"

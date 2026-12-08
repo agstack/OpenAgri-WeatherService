@@ -1,3 +1,7 @@
+"""The OpenWeatherMap client, and the forecasts built on it: the 5-day forecast, current weather and THI,
+drone flight conditions and spraying conditions, kept in MongoDB for a while.
+"""
+
 from datetime import datetime, timedelta, timezone
 import logging
 from typing import List, Optional, Union
@@ -48,10 +52,12 @@ def _request_failed(error: httpx.HTTPError, what: str) -> str:
 
 
 class SourceError(Exception):
+   """OpenWeatherMap can't provide the data (no or refused API key, provider down), with a message for the caller."""
    ...
 
 class OpenWeatherMap():
 
+    """Forecasts and current weather from OpenWeatherMap, and the conditions computed from them."""
     properties = {
         'service': 'openWeatherMaps',
         'operation': 'weatherForecast',
@@ -80,10 +86,13 @@ class OpenWeatherMap():
        self.dao = None
 
     def setup_dao(self, dao: Dao):
+       """Gives the service its data access object."""
        self.dao = dao
 
-    # Helper function to get weather predictions from DB or OpenWeatherMap
     async def get_predictions(self, lat: float, lon: float) -> List[Prediction]:
+        """The forecast predictions for a location: those of the last 3 hours from the database, else a new
+        5-day forecast from OpenWeatherMap.
+        """
         try:
             predictions = await self.dao.find_predictions_for_point(lat, lon)
             if predictions:
@@ -91,7 +100,8 @@ class OpenWeatherMap():
 
             _check_key()
             point = await self.dao.find_or_create_point(lat, lon)
-            url = f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}&appid={config.OPENWEATHERMAP_API_KEY}'
+            url = (f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}'
+                   f'&appid={config.OPENWEATHERMAP_API_KEY}')
             openweathermap_json = await utils.http_get(url)
             predictions = await self.parseForecast5dayResponse(point, openweathermap_json)
         except httpx.HTTPError as httpe:
@@ -101,28 +111,20 @@ class OpenWeatherMap():
         else:
             return predictions
 
-    # Fetches the 5-day weather forecast for a given latitude and longitude.
-    # Checks if the forecast is cached, otherwise fetches it from OpenWeatherMap.
-    # If an error occurs, it raises a SourceError for HTTP errors or the original exception.
-    # Returns the forecast Predictions.
     async def get_weather_forecast5days(self, lat: float, lon: float) -> List[Prediction]:
+        """The 5-day forecast predictions for a location; SourceError when OpenWeatherMap can't provide them."""
         predictions = await self.get_predictions(lat, lon)
         return predictions
 
-    # Fetches the 5-day weather forecast in Linked Data format for a given latitude and longitude.
-    # Calls the get_weather_forecast5days method and transforms the data into JSON-LD format.
-    # Raises an exception if anything goes wrong.
-    # Returns the forecast data in linked-data (JSON-LD) format.
     async def get_weather_forecast5days_ld(self, lat: float, lon: float) -> dict:
+        """The 5-day forecast for a location as OCSM linked data."""
         predictions = await self.get_predictions(lat, lon)
         point = await self.dao.find_point(lat, lon)
         jsonld_data = InteroperabilitySchema.predictions_to_jsonld(predictions, point)
         return jsonld_data
 
-    # Fetches and calculates the Temperature-Humidity Index (THI) for a given latitude and longitude.
-    # If the weather data is not cached, it fetches it from OpenWeatherMap and saved in the DB.
-    # Raises a SourceError for HTTP errors or the original exception if any other error occurs.
     async def get_thi(self, lat: float, lon: float, ocsm=False) -> Union[WeatherData, JSONLDGraph]:
+        """The current THI for a location (with its weather data), or as OCSM linked data with ocsm=True."""
         weather_data = await self.save_weather_data_thi(lat, lon)
         if not ocsm:
             return weather_data
@@ -130,15 +132,14 @@ class OpenWeatherMap():
         jsonld_data = InteroperabilitySchema.weather_data_to_jsonld(weather_data)
         return jsonld_data
 
-    # Fetches the current weather data for a given latitude and longitude.
-    # If the weather data is not cached, it fetches it from OpenWeatherMap and saved in the DB.
-    # Raises a SourceError for HTTP errors or the original exception if any other error occurs.
-    # Returns the weather data as a dictionary.
     async def get_weather(self, lat: float, lon: float) -> WeatherData:
+        """The current weather for a location: saved within the cache time, else fetched and saved.
+
+        SourceError when OpenWeatherMap can't provide it.
+        """
         weather_data = await self.save_weather_data_thi(lat, lon)
         return weather_data
 
-    # Fetch weather forecast and calculates fligh conditions for UAV
     async def get_flight_forecast_for_all_uavs(
             self, lat: float, lon: float,
             uavmodels: Optional[List[str]] = None,
@@ -146,6 +147,9 @@ class OpenWeatherMap():
             ocsm=False
     ) -> Union[FlyStatus, JSONLDGraph]:
 
+        """Flight conditions every 3 hours for 5 days for the drone models (all when none are given),
+        optionally only some statuses; as OCSM linked data with ocsm=True.
+        """
         try:
             flystatuses = await self.ensure_forecast_for_uavs_and_location(lat, lon, uav_model_names=uavmodels)
 
@@ -180,6 +184,7 @@ class OpenWeatherMap():
             ocsm=False
     ) -> Union[FlyStatus, JSONLDGraph]:
 
+        """Flight conditions every 3 hours for 5 days for one drone model; 404 when it isn't known."""
         try:
             flystatuses = await self.ensure_forecast_for_uavs_and_location(lat, lon, [uavmodel])
         except httpx.HTTPError as httpe:
@@ -201,8 +206,8 @@ class OpenWeatherMap():
             jsonld = InteroperabilitySchema.serialize_flystatus(flystatuses)
             return jsonld
 
-    # Fetch weather forecast and calculate suitability of spray conditions for a specific locations
     async def get_spray_forecast(self, lat: float, lon: float, ocsm=False) -> Union[List[SprayForecast], JSONLDGraph]:
+        """Spraying conditions every 3 hours for 5 days for a location; as OCSM linked data with ocsm=True."""
         try:
             forecasts = await self.ensure_spray_forecast_for_location(lat, lon)
         except httpx.HTTPError as httpe:
@@ -225,9 +230,10 @@ class OpenWeatherMap():
             return jsonld
 
 
-    # Asynchronously fetches weather data from the OpenWeatherMap API for a given latitude and longitude.
-    # Calculates the Temperature-Humidity Index (THI), and stores the weather data along with the THI in the database.
     async def save_weather_data_thi(self, lat: float, lon: float) -> WeatherData:
+        """The current weather with its THI for a location: saved within the cache time, else fetched from
+        OpenWeatherMap and saved.
+        """
         try:
             weather_data = await self.dao.find_weather_data_for_point(lat, lon)
             if weather_data:
@@ -235,7 +241,8 @@ class OpenWeatherMap():
 
             _check_key()
             point = await self.dao.find_or_create_point(lat, lon)
-            url = f'{self.properties["endpointURI"]}/weather?units=metric&lat={lat}&lon={lon}&appid={config.OPENWEATHERMAP_API_KEY}'
+            url = (f'{self.properties["endpointURI"]}/weather?units=metric&lat={lat}&lon={lon}'
+                   f'&appid={config.OPENWEATHERMAP_API_KEY}')
             openweathermap_json = await utils.http_get(url)
             temp = openweathermap_json["main"]["temp"]
             rh = openweathermap_json["main"]["humidity"]
@@ -255,6 +262,9 @@ class OpenWeatherMap():
             return_existing=True
     ) -> List[FlyStatus]:
 
+        """The flight conditions of the drone models for a location, computing and saving those not saved yet
+        from a new 5-day forecast.
+        """
         point = await self.dao.find_or_create_point(lat, lon)
 
         if uav_model_names:
@@ -303,7 +313,8 @@ class OpenWeatherMap():
             _check_key()
         except SourceError as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
-        url = f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}&appid={config.OPENWEATHERMAP_API_KEY}'
+        url = (f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}'
+               f'&appid={config.OPENWEATHERMAP_API_KEY}')
         openweathermap_json = await utils.http_get(url)
         forecast5 = openweathermap_json
 
@@ -340,6 +351,9 @@ class OpenWeatherMap():
 
     async def ensure_spray_forecast_for_location(self, lat, lon, return_existing=True) -> Optional[List[SprayForecast]]:
 
+        """The spraying conditions for a location, computing and saving those not saved yet from a new 5-day
+        forecast; with return_existing=False only the newly saved ones.
+        """
         point = await self.dao.find_or_create_point(lat, lon)
         now = datetime.now()
         # Default cache time of spray forecast
@@ -363,7 +377,8 @@ class OpenWeatherMap():
             _check_key()
         except SourceError as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
-        url = f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}&appid={config.OPENWEATHERMAP_API_KEY}'
+        url = (f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}'
+               f'&appid={config.OPENWEATHERMAP_API_KEY}')
         openweathermap_json = await utils.http_get(url)
 
         if "list" not in openweathermap_json:
@@ -383,7 +398,9 @@ class OpenWeatherMap():
             temp_wet_bulb = utils.calculate_wet_bulb(temp, humidity)
             delta_t = temp - temp_wet_bulb
 
-            spray_condition, status_details = utils.evaluate_spray_conditions(temp, wind, precipitation, humidity, delta_t)
+            spray_condition, status_details = utils.evaluate_spray_conditions(
+                temp, wind, precipitation, humidity, delta_t
+            )
 
             spray_data = SprayForecast(
                 timestamp=timestamp,
@@ -403,11 +420,10 @@ class OpenWeatherMap():
 
 
 
-    # Parses the 5-day forecast data and extracts useful predictions based on the provided schema.
-    # For each forecast period, it creates and saves Prediction objects in the database.
-    # Logs any errors that occur during the transformation process.
-    # Returns a list of predictions.
     async def parseForecast5dayResponse(self, point: Point, data: dict) -> List[Prediction]:
+        """Saves a Prediction for each measurement of each 3-hour step of OpenWeatherMap's 5-day forecast and
+        returns them. A forecast that can't be read is logged and the error passed on.
+        """
         # Extract data to a list of Predictions
         extracted_data = []
         predictions = []

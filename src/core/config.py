@@ -1,3 +1,5 @@
+"""Settings, read from the environment (and a .env file); see env.example and the README."""
+
 import os
 import dotenv
 
@@ -84,7 +86,8 @@ GATEKEEPER_FARM_CALENDAR_API = os.environ.get('GATEKEEPER_FARM_CALENDAR_API', 'h
 
 # TASKS
 # Hours between THI pushes. INTERVAL_THI_TO_FARMCALENDAR is the older name some compose files still pass.
-INTERVAL_THI_TO_FARMCALENDAR = _number('INTERVAL_HOURS_THI_TO_FARMCALENDAR', None) or _number('INTERVAL_THI_TO_FARMCALENDAR', 8)
+INTERVAL_THI_TO_FARMCALENDAR = (_number('INTERVAL_HOURS_THI_TO_FARMCALENDAR', None)
+                                or _number('INTERVAL_THI_TO_FARMCALENDAR', 8))
 
 # THI ALERT THRESHOLDS
 THI_THRESHOLD_MINOR = _number('THI_THRESHOLD_MINOR', 72.0)

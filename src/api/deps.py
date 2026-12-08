@@ -1,3 +1,5 @@
+"""The token check every endpoint depends on."""
+
 from typing import Annotated
 
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -13,6 +15,10 @@ security_scheme = HTTPBearer(auto_error=False)
 
 
 async def authenticate_request(credentials: Annotated[HTTPAuthorizationCredentials, Depends(security_scheme)]) -> str: # type: ignore
+    """The access token's contents after checking its signature and expiry; 403 without a valid token.
+
+    With DISABLE_AUTH nothing is checked.
+    """
     if config.DISABLE_AUTH:
         return {}
     if credentials is None:

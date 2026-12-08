@@ -1,3 +1,7 @@
+"""The FastAPI application and what it does at start-up: the database, routes, GateKeeper registration, the
+drone list, and the jobs that send forecasts to Farm Calendar.
+"""
+
 from functools import partial
 import logging
 import os
@@ -44,6 +48,7 @@ def routes_to_register() -> list[tuple[str, set]]:
 
 class Application(fastapi.FastAPI):
 
+    """The Weather service application; each setup_ method adds its part of the start-up work."""
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.dao = self.setup_dao()
@@ -57,6 +62,7 @@ class Application(fastapi.FastAPI):
 
     def setup_dao(self):
 
+        """Connects to MongoDB at start-up (and closes it at shut-down); returns the data access object."""
         async def db_up(app: Application):
             await app.dao.db.admin.command('ping')
             logger.debug("You successfully connected to MongoDB!")
@@ -76,6 +82,7 @@ class Application(fastapi.FastAPI):
 
     def setup_routes(self):
 
+        """Adds the routes at start-up and, with GateKeeper, registers those not registered yet."""
         async def add_router(app: Application):
             logger.debug("Setup routes")
             app.include_router(data_router)
@@ -118,6 +125,7 @@ class Application(fastapi.FastAPI):
 
 
     def setup_weather_app(self):
+        """The OpenWeatherMap service, given the data access object at start-up."""
         logger.debug("Setup connection with external weather service")
 
         async def add_dao(app: Application):
@@ -127,6 +135,7 @@ class Application(fastapi.FastAPI):
         return OpenWeatherMap()
 
     def setup_uavs(self):
+        """Loads the drone models from /data/drone_registrations.csv at start-up, when the file is there."""
         logger.debug("Load the drone models at start-up")
 
         async def load_uavs_from_csv():
@@ -138,6 +147,7 @@ class Application(fastapi.FastAPI):
 
     def setup_openapi(self):
 
+        """Builds the API description once, at start-up."""
         async def add_openapi_schema(app: Application):
             if app.openapi_schema:
                 return
@@ -155,11 +165,15 @@ class Application(fastapi.FastAPI):
 
     def setup_middlewares(self):
 
+        """Accepts requests only for the allowed host names (EXTRA_ALLOWED_HOSTS)."""
         self.add_middleware(TrustedHostMiddleware, allowed_hosts=config.EXTRA_ALLOWED_HOSTS)
         return
 
     def setup_fc_jobs(self):
 
+        """With GateKeeper: reads Farm Calendar's parcels and drones and starts the jobs that send THI, flight
+        and spraying forecasts. Without: only restarts the daily history updates of the cached locations.
+        """
         async def start_scheduler(app: Application):
             if config.GATEKEEPER_URL:
                 app.state.fc_client = FarmCalendarServiceClient(app)
@@ -182,4 +196,5 @@ class Application(fastapi.FastAPI):
         return
 
     async def setup_authentication_tokens(self):
+        """Signs in to GateKeeper and keeps the service's tokens in app.state."""
         self.state.access_token, self.state.refresh_token = await create_gk_jwt_tokens()

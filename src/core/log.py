@@ -1,8 +1,11 @@
+"""Log format and level."""
+
 import logging
 import logging.config
 
 
 def setup_logging(level: str):
+    """Logs to standard output at the given level, with the HTTP and MongoDB libraries kept to warnings."""
     # Disable noisy logging
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger('pymongo').setLevel(logging.WARNING)

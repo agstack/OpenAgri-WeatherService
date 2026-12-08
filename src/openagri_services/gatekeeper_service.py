@@ -1,3 +1,5 @@
+"""GateKeeper: signing in and out, and registering the service's endpoints."""
+
 from fastapi import FastAPI
 import httpx
 
@@ -6,13 +8,14 @@ from src.openagri_services.base import MicroserviceClient
 
 class GatekeeperServiceClient(MicroserviceClient):
 
+    """The GateKeeper client of the start-up registration."""
     def __init__(self, app: FastAPI):
         super().__init__(base_url=config.GATEKEEPER_URL, service_name="Gatekeeper", app=app)
 
 
-    # Login to gatekeeper using credentials from config file
     @staticmethod
     async def gk_get_jwt_token() -> str:
+        """Signs in with the service's GateKeeper account; returns the access and refresh tokens."""
         login_credentials = {
             'username': config.WEATHER_SRV_GATEKEEPER_USER,
             'password': config.WEATHER_SRV_GATEKEEPER_PASSWORD
@@ -25,16 +28,16 @@ class GatekeeperServiceClient(MicroserviceClient):
             return (r.json()['access'], r.json()['refresh'])
 
 
-    # Logout to gatekeeper using credentials from config file
     async def gk_logout(self, refresh_token):
+        """Signs out with the refresh token."""
         return await self.post('/api/logout/', json={"refresh": refresh_token})
 
 
-    # List registered endpoints in gatekeeper
     async def gk_service_directory(self) -> dict:
+        """The endpoints registered with GateKeeper."""
         return await self.get('/api/service_directory/')
 
 
-    # Register a specific endpoint and method in gatekeeper
     async def gk_service_register(self, service_data: dict) -> dict:
+        """Registers one endpoint and its methods with GateKeeper."""
         return await self.post('/api/register_service/', json=service_data)
