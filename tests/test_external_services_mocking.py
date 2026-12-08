@@ -65,15 +65,19 @@ class TestOpenWeatherMapApi:
         mock_point = MagicMock()
         mock_point.type = "station"
         openweathermap_srv.dao.find_or_create_point.return_value = mock_point
+        # Storing the predictions needs the database; the parsing step is replaced here (it used to fail on the
+        # fake point and return None, which this test accepted).
+        parse = AsyncMock(return_value=["prediction"])
         with patch(
             "src.external_services.openweathermap.utils.http_get"
-        ) as mock_http_get:
+        ) as mock_http_get, patch.object(openweathermap_srv, "parseForecast5dayResponse", parse):
             mock_http_get.return_value = mock_owm_5day_forecast_response
             result = await openweathermap_srv.get_weather_forecast5days(
                 40.7128, -74.0060
             )
-            assert result is None or isinstance(result, list)
+            assert result == ["prediction"]
             mock_http_get.assert_called_once()
+            parse.assert_awaited_once_with(mock_point, mock_owm_5day_forecast_response)
 
     @pytest.mark.anyio
     async def test_get_weather_successful_api_response(

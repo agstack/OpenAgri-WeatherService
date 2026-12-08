@@ -14,9 +14,7 @@ from src.models.prediction import Prediction
 from src.models.spray import SprayForecast
 from src.models.uav import FlightStatus, FlyStatus, UAVModel
 from src.models.weather_data import WeatherData
-from src.ocsm.base import FeatureOfInterest, JSONLDGraph
-from src.ocsm.spray import SprayForecastDetailedStatus, SprayForecastObservation, SprayForecastResult
-from src.ocsm.uav import FlightConditionObservation, FlightConditionResult
+from src.ocsm.base import JSONLDGraph
 from src.external_services.interoperability import InteroperabilitySchema
 from src.core.exceptions import InvalidWeatherDataError, UAVModelNotFoundError
 
@@ -66,7 +64,6 @@ class OpenWeatherMap():
         'extracted_schema': {
             'period': {
                 'timestamp': ['dt'],
-                # 'datetime': ['dt_txt'],
             },
             'measurements': {
                 'ambient_temperature': ['main', 'temp'],
@@ -98,13 +95,9 @@ class OpenWeatherMap():
             openweathermap_json = await utils.http_get(url)
             predictions = await self.parseForecast5dayResponse(point, openweathermap_json)
         except httpx.HTTPError as httpe:
-            logger.exception(httpe)
+            # Not the exception itself: an httpx error names the request address, which holds the API key.
+            logger.warning("OpenWeatherMap request failed: %s", _request_failed(httpe, "forecast"))
             raise SourceError(_request_failed(httpe, "forecast")) from httpe
-        except SourceError:
-            raise   # already explained (no key); no traceback
-        except Exception as e:
-            logger.exception(e)
-            raise e
         else:
             return predictions
 
@@ -161,7 +154,8 @@ class OpenWeatherMap():
                     raise ValueError(f"Status name must be one of {[v.value for v in FlightStatus]}")
                 flystatuses = [fs for fs in flystatuses if fs.status in status_filter]
         except httpx.HTTPError as httpe:
-            logger.exception("OpenWeatherMap request failed")
+            # Not the exception itself: an httpx error names the request address, which holds the API key.
+            logger.warning("OpenWeatherMap request failed: %s", _request_failed(httpe, "flight conditions"))
             raise HTTPException(status_code=502, detail=_request_failed(httpe, "flight conditions")) from httpe
         except InvalidWeatherDataError as iwd:
             raise HTTPException(status_code=500, detail="Invalid weather data received from OpenWeatherMaps") from iwd
@@ -189,7 +183,8 @@ class OpenWeatherMap():
         try:
             flystatuses = await self.ensure_forecast_for_uavs_and_location(lat, lon, [uavmodel])
         except httpx.HTTPError as httpe:
-            logger.exception("OpenWeatherMap request failed")
+            # Not the exception itself: an httpx error names the request address, which holds the API key.
+            logger.warning("OpenWeatherMap request failed: %s", _request_failed(httpe, "flight conditions"))
             raise HTTPException(status_code=502, detail=_request_failed(httpe, "flight conditions")) from httpe
         except InvalidWeatherDataError as iwd:
             raise HTTPException(status_code=500, detail="Invalid weather data received from OpenWeatherMaps") from iwd
@@ -211,7 +206,8 @@ class OpenWeatherMap():
         try:
             forecasts = await self.ensure_spray_forecast_for_location(lat, lon)
         except httpx.HTTPError as httpe:
-            logger.exception("OpenWeatherMap request failed")
+            # Not the exception itself: an httpx error names the request address, which holds the API key.
+            logger.warning("OpenWeatherMap request failed: %s", _request_failed(httpe, "spray conditions"))
             raise HTTPException(status_code=502, detail=_request_failed(httpe, "spray conditions")) from httpe
         except InvalidWeatherDataError as iwd:
             raise HTTPException(status_code=500, detail="Invalid weather data received from OpenWeatherMaps") from iwd
@@ -245,13 +241,9 @@ class OpenWeatherMap():
             rh = openweathermap_json["main"]["humidity"]
             thi = utils.calculate_thi(temp, rh)
         except httpx.HTTPError as httpe:
-            logger.exception(httpe)
+            # Not the exception itself: an httpx error names the request address, which holds the API key.
+            logger.warning("OpenWeatherMap request failed: %s", _request_failed(httpe, "current weather"))
             raise SourceError(_request_failed(httpe, "current weather")) from httpe
-        except SourceError:
-            raise   # already explained (no key); no traceback
-        except Exception as e:
-            logger.exception(e)
-            raise e
 
         return await self.dao.save_weather_data_for_point(point, data=openweathermap_json, thi=thi)
 
@@ -438,8 +430,9 @@ class OpenWeatherMap():
                         ).create()
                     predictions.append(prediction)
                     extracted_data.append(extracted_element)
-        except Exception as e: # pylint: disable=W0718 broad-exception-caught
-            logger.debug("Cannot transform to Linked Data")
-            logger.error(e)
+        except Exception:
+            # It used to return None here, which the callers then took for the predictions.
+            logger.exception("OpenWeatherMap's 5-day forecast for point %s couldn't be read", point.id)
+            raise
         else:
             return predictions

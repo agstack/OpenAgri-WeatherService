@@ -1,8 +1,6 @@
 from pydantic import BaseModel, Field
-from enum import Enum
-from typing import List, Dict, Union, Optional
+from typing import List, Union, Optional
 from datetime import datetime
-from uuid import UUID
 
 
 class JSONLDGraph(BaseModel):

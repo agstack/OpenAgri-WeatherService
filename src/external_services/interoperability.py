@@ -169,8 +169,10 @@ class InteroperabilitySchema:
 
                     collection_schema["hasMember"].append(item_schema)
                 semantic_data['@graph'].append(collection_schema)
-        except Exception as e: # pylint: disable=W0718:broad-exception-caught
-            logger.exception(e)
+        except Exception:
+            # It used to return None here, which the endpoint answered as null.
+            logger.exception("The forecast couldn't be converted to linked data")
+            raise
         else:
             return semantic_data
 

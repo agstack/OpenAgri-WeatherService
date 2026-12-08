@@ -22,7 +22,7 @@ from fastapi import APIRouter, Query, HTTPException
 
 from src.external_services.openmeteo import WeatherClientFactory
 from src.schemas.point import GeoJSONOut
-from src.schemas.history_data import DailyResponse, HourlyObservationOut, HourlyResponse
+from src.schemas.history_data import DailyResponse, HourlyResponse
 from src.schemas.spray import SprayForecastResponse
 from src.models.spray import SprayStatus
 from src import utils
@@ -68,7 +68,7 @@ async def get_hourly_forecast(
         # Already a clear error from the provider (400 refused / 502 unavailable).
         raise
     except Exception as e:
-        logger.error(f"Error fetching hourly forecast from Open-Meteo: {e}")
+        logger.exception("Error fetching hourly forecast from Open-Meteo")
         raise HTTPException(
             status_code=502,
             detail="Could not retrieve hourly forecast from Open-Meteo",
@@ -116,7 +116,7 @@ async def get_hourly_spray_forecast(
         # Already a clear error from the provider (400 refused / 502 unavailable).
         raise
     except Exception as e:
-        logger.error(f"Error fetching hourly forecast from Open-Meteo: {e}")
+        logger.exception("Error fetching hourly forecast from Open-Meteo")
         raise HTTPException(
             status_code=502,
             detail="Could not retrieve hourly forecast from Open-Meteo",
@@ -210,7 +210,7 @@ async def get_daily_irrigation_forecast(
         # Already a clear error from the provider (400 refused / 502 unavailable).
         raise
     except Exception as e:
-        logger.error(f"Error fetching daily forecast from Open-Meteo: {e}")
+        logger.exception("Error fetching daily forecast from Open-Meteo")
         raise HTTPException(
             status_code=502,
             detail="Could not retrieve daily forecast from Open-Meteo",

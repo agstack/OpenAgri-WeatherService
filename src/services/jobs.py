@@ -3,7 +3,6 @@ from datetime import date, timedelta, datetime, timezone
 from src.core import dao
 from src.external_services.openmeteo import WeatherClientFactory
 from src.models.history_data import HourlyHistory, HourlyObservation
-from src.models.history_data import DailyHistory, DailyObservation
 
 
 async def update_sliding_window(lat: float, lon: float, variables: dict[str, list[str]]):

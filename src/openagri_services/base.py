@@ -56,8 +56,6 @@ class MicroserviceClient:
 
             # Handle authentication errors
             if response.status_code == 401:
-                # TODO: Remove unused code
-                # await self.app.setup_authentication_tokens()
                 raise RefreshJWTTokenError(self.service_name)
 
             # Raise exception for other error responses
@@ -73,20 +71,20 @@ class MicroserviceClient:
             status_code = e.response.status_code
             try:
                 detail = e.response.json()
-            except:
+            except ValueError:  # not JSON
                 detail = str(e)
 
             raise HTTPException(
                 status_code=status_code,
                 detail=f"Service error ({self.service_name}): {detail}",
-            )
+            ) from e
 
         except httpx.RequestError as e:
             # Network or timeout errors
             raise HTTPException(
                 status_code=503,
                 detail=f"Service unavailable ({self.service_name}): {str(e)}",
-            )
+            ) from e
 
     async def get(
         self, endpoint: str, params: Optional[Dict[str, Any]] = None, **kwargs

@@ -87,7 +87,7 @@ class Application(fastapi.FastAPI):
 
             await app.setup_authentication_tokens()
             gk_client = GatekeeperServiceClient(app)
-            logging.debug("Obtained JWT token from gatekeeper: %s", app.state.access_token)
+            logging.debug("Signed in to GateKeeper")  # not the token: anyone who reads the log could use it
 
             service_directory = await gk_client.gk_service_directory()
             logging.debug("Fetched service directory: %s", service_directory)
@@ -127,7 +127,7 @@ class Application(fastapi.FastAPI):
         return OpenWeatherMap()
 
     def setup_uavs(self):
-        logger.debug("Setup connection with external weather service")
+        logger.debug("Load the drone models at start-up")
 
         async def load_uavs_from_csv():
             csv_path = '/data/drone_registrations.csv'
@@ -135,7 +135,6 @@ class Application(fastapi.FastAPI):
                 await utils.load_uavs_from_csv(csv_path)
 
         self.router.add_event_handler(event_type="startup", func=partial(load_uavs_from_csv))
-        return OpenWeatherMap()
 
     def setup_openapi(self):
 

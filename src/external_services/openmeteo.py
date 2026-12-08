@@ -1,9 +1,8 @@
 import logging
 from fastapi import HTTPException
 import httpx
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from typing import Dict, List, Optional, Protocol, Union
-import os
 
 from src.core import config
 from src.schemas.history_data import DailyObservationOut, HourlyObservationOut
@@ -37,7 +36,7 @@ def _upstream_reason(response: httpx.Response) -> str:
     """Open-Meteo explains a refused request as {"error": true, "reason": "..."}; keep it short."""
     try:
         reason = response.json().get("reason")
-    except Exception:
+    except (ValueError, AttributeError):  # not JSON, or not an object
         reason = None
     if not reason:
         return f"HTTP {response.status_code}"
@@ -67,7 +66,7 @@ class OpenMeteoClient:
         except httpx.HTTPStatusError as e:
             status = e.response.status_code
             reason = _upstream_reason(e.response)
-            logger.error(f"Open-Meteo answered HTTP {status} for {target_url}: {reason}")
+            logger.warning("Open-Meteo answered HTTP %s for %s: %s", status, target_url, reason)
             if status in (400, 422):
                 # Open-Meteo found the parameters invalid: the caller's request is at fault.
                 raise HTTPException(
@@ -80,7 +79,7 @@ class OpenMeteoClient:
             ) from e
         except httpx.HTTPError as e:
             # Connection refused, DNS failure, timeout, protocol error, ...
-            logger.error(f"Could not reach Open-Meteo at {target_url}: {e!r}")
+            logger.warning("Could not reach Open-Meteo at %s: %r", target_url, e)
             raise HTTPException(
                 status_code=502,
                 detail="Could not reach Open-Meteo. Check the internet connection, "
@@ -88,7 +87,7 @@ class OpenMeteoClient:
             ) from e
         except ValueError as e:
             # A 2xx answer that isn't JSON.
-            logger.error(f"Open-Meteo sent a response that isn't JSON: {e}")
+            logger.warning("Open-Meteo sent a response that isn't JSON: %s", e)
             raise HTTPException(
                 status_code=502,
                 detail="Open-Meteo sent a response that could not be read.",

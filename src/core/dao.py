@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
 import logging
 from typing import List, Optional
-from uuid import uuid4
 
 from beanie.odm.operators.find.logical import And
 
@@ -18,19 +17,6 @@ class Dao():
 
     def __init__(self, db_client):
         self.db = db_client
-
-    # Adds a dummy point with a predefined latitude and longitude to the database.
-    async def add_dummy_point(self) -> Point:
-        try:
-          geojson_obj = GeoJSON(type=GeoJSONTypeEnum.POINT, coordinates=[15.520541, 8.25478])
-          logger.debug(geojson_obj)
-          __point = Point(id=str(uuid4()), type=PointTypeEnum.POI, location=geojson_obj)
-          new_point = await __point.create()
-          return new_point
-        except Exception as e:
-            logger.error("Somenthing happened. Point not added!")
-            logger.exception(e)
-            raise e
 
     # Finds and returns a Point object based on latitude and longitude.
     # Returns None if the point is not found.
@@ -57,9 +43,6 @@ class Dao():
         three_hours_ago = datetime.utcnow() - timedelta(hours=3)
         return await Prediction.find(Prediction.spatial_entity == point, Prediction.created_at >= three_hours_ago).to_list()
 
-    # Finds and returns a list of Prediction objects for a specific location within a radius.
-    async def find_prediction_for_radius(self, lat: float, lon: float) -> List[Prediction]:
-        ...
 
     # Finds and returns WeatherData for a specific location (lat, lon).
     # If the point is not found, returns None.

@@ -22,12 +22,11 @@ data_router = APIRouter()
 # Fetches the 5-day weather forecast for a given latitude and longitude.
 # If an error occurs, a 500 HTTP exception is raised.
 # Returns the forecast data if successful.
-@data_router.get("/api/data/forecast5/", response_model=List[PredictionOut])
+@data_router.get("/api/data/forecast5/", dependencies=[Depends(authenticate_request)], response_model=List[PredictionOut])
 async def get_weather_forecast5days(
     request: Request,
     lat: float,
     lon: float,
-    payload: dict = Depends(authenticate_request),
 ):
     try:
         result = await request.app.weather_app.get_weather_forecast5days(lat, lon)
@@ -35,8 +34,8 @@ async def get_weather_forecast5days(
         # A clear reason (no API key, provider down): tell the caller instead of a bare 500.
         raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:
-        logger.exception(e)
-        raise HTTPException(status_code=500)
+        logger.exception("The 5-day forecast for (%s, %s) failed", lat, lon)
+        raise HTTPException(status_code=500) from e
     else:
         return result
 
@@ -44,18 +43,17 @@ async def get_weather_forecast5days(
 # Fetches the 5-day weather forecast in JSON-LD format for a given latitude and longitude.
 # If an error occurs, a 500 HTTP exception is raised.
 # Returns the forecast data in json-ld format if successful.
-@data_router.get("/api/linkeddata/forecast5/")
+@data_router.get("/api/linkeddata/forecast5/", dependencies=[Depends(authenticate_request)])
 async def get_weather_forecast5days_ld(
     request: Request,
     lat: float,
     lon: float,
-    payload: dict = Depends(authenticate_request),
 ):
     try:
         result = await request.app.weather_app.get_weather_forecast5days_ld(lat, lon)
     except Exception as e:
-        logger.exception(e)
-        raise HTTPException(status_code=500, detail="Internal Server Error")
+        logger.exception("The 5-day forecast as linked data for (%s, %s) failed", lat, lon)
+        raise HTTPException(status_code=500, detail="Internal Server Error") from e
     else:
         return result
 
@@ -63,7 +61,7 @@ async def get_weather_forecast5days_ld(
 # Fetches the current weather data for a given latitude and longitude.
 # If an error occurs, a 500 HTTP exception is raised.
 # Returns the weather data if successful.
-@data_router.get("/api/data/weather/", response_model=WeatherDataOut, response_model_include={
+@data_router.get("/api/data/weather/", dependencies=[Depends(authenticate_request)], response_model=WeatherDataOut, response_model_include={
                                     'id': True,
                                     'spatial_entity': True,
                                     'data': {
@@ -76,13 +74,12 @@ async def get_weather(
     request: Request,
     lat: float,
     lon: float,
-    payload: dict = Depends(authenticate_request),
 ):
     try:
         result = await request.app.weather_app.get_weather(lat, lon)
     except Exception as e:
-        logger.exception(e)
-        raise HTTPException(status_code=500, detail="Internal Server Error")
+        logger.exception("The current weather for (%s, %s) failed", lat, lon)
+        raise HTTPException(status_code=500, detail="Internal Server Error") from e
     else:
         return result
 
@@ -90,12 +87,11 @@ async def get_weather(
 # Calculates the current Temperature-Humidity Index (THI) for a given latitude and longitude.
 # If an error occurs, a 500 HTTP exception is raised.
 # Returns the THI data if successful.
-@data_router.get("/api/data/thi/", response_model=THIDataOut)
+@data_router.get("/api/data/thi/", dependencies=[Depends(authenticate_request)], response_model=THIDataOut)
 async def get_thi(
     request: Request,
     lat: float,
     lon: float,
-    payload: dict = Depends(authenticate_request),
 ):
     try:
         result = await request.app.weather_app.get_thi(lat, lon)
@@ -103,8 +99,8 @@ async def get_thi(
         # A clear reason (no API key, provider down): tell the caller instead of a bare 500.
         raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:
-        logger.exception(e)
-        raise HTTPException(status_code=500)
+        logger.exception("The THI for (%s, %s) failed", lat, lon)
+        raise HTTPException(status_code=500) from e
     else:
         return result
 
@@ -112,12 +108,11 @@ async def get_thi(
 # Calculates the current Temperature-Humidity Index (THI) for a given latitude and longitude.
 # If an error occurs, a 500 HTTP exception is raised.
 # Returns the THI data if successful.
-@data_router.get("/api/linkeddata/thi/", response_model=JSONLDGraph)
+@data_router.get("/api/linkeddata/thi/", dependencies=[Depends(authenticate_request)], response_model=JSONLDGraph)
 async def get_thi_ld(
     request: Request,
     lat: float,
     lon: float,
-    payload: dict = Depends(authenticate_request),
 ):
     try:
         result = await request.app.weather_app.get_thi(lat, lon, ocsm=True)
@@ -125,106 +120,64 @@ async def get_thi_ld(
         # A clear reason (no API key, provider down): tell the caller instead of a bare 500.
         raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:
-        logger.exception(e)
-        raise HTTPException(status_code=500)
+        logger.exception("The THI as linked data for (%s, %s) failed", lat, lon)
+        raise HTTPException(status_code=500) from e
     else:
         return result
 
 
 # The drone models the flight forecast knows (the drone list), so forms can offer them
-@data_router.get("/api/data/uav-models/", response_model=List[UAVModelOut])
-async def get_uav_models(
-    payload: dict = Depends(authenticate_request),
-):
+@data_router.get("/api/data/uav-models/", dependencies=[Depends(authenticate_request)], response_model=List[UAVModelOut])
+async def get_uav_models():
     uavs = await UAVModel.find_all().to_list()
     return sorted(uavs, key=lambda uav: (uav.manufacturer.lower(), uav.model.lower()))
 
 
 # Forecasts suitable UAV flight conditions for all drones
-@data_router.get("/api/data/flight-forecast5/", response_model=List[FlightStatusForecastResponse])
+@data_router.get("/api/data/flight-forecast5/", dependencies=[Depends(authenticate_request)], response_model=List[FlightStatusForecastResponse])
 async def get_flight_forecast_for_all_uavs(
     request: Request,
     lat: float,
     lon: float,
     uavmodels: Annotated[list[str] | None, Query()] = None,
     status_filter: Annotated[list[str] | None, Query()] = None,
-    payload: dict = Depends(authenticate_request),
 ):
-    try:
-        result = await request.app.weather_app.get_flight_forecast_for_all_uavs(lat, lon, uavmodels, status_filter)
-    except Exception as e:
-        logger.exception(e)
-        raise e
-    else:
-        return result
+    return await request.app.weather_app.get_flight_forecast_for_all_uavs(lat, lon, uavmodels, status_filter)
 
 # Forecasts suitable UAV flight conditions for all drones
 # Get results in OCSM
-@data_router.get("/api/linkeddata/flight-forecast5/")
+@data_router.get("/api/linkeddata/flight-forecast5/", dependencies=[Depends(authenticate_request)])
 async def get_flight_forecast_for_all_uavs_ld(
     request: Request,
     lat: float,
     lon: float,
     uavmodels: Annotated[list[str] | None, Query()] = None,
     status_filter: Annotated[list[str] | None, Query()] = None,
-    payload: dict = Depends(authenticate_request),
 ):
-    try:
-        result = await request.app.weather_app.get_flight_forecast_for_all_uavs(lat, lon, uavmodels, status_filter, ocsm=True)
-    except Exception as e:
-        logger.exception(e)
-        raise e
-    else:
-        return result
+    return await request.app.weather_app.get_flight_forecast_for_all_uavs(lat, lon, uavmodels, status_filter, ocsm=True)
 
 
 # Get flight forecast for a specifiv UAV model
-@data_router.get("/api/data/flight-forecast5/{uavmodel}/", response_model=List[FlightStatusForecastResponse])
-async def get_flight_forecast_for_uav(request: Request, lat: float, lon: float, uavmodel: str, payload: dict = Depends(authenticate_request),
-):
-    try:
-        result = await request.app.weather_app.get_flight_forecast_for_uav(lat, lon, uavmodel)
-    except Exception as e:
-        logger.exception(e)
-        raise e
-    else:
-        return result
+@data_router.get("/api/data/flight-forecast5/{uavmodel}/", dependencies=[Depends(authenticate_request)], response_model=List[FlightStatusForecastResponse])
+async def get_flight_forecast_for_uav(request: Request, lat: float, lon: float, uavmodel: str):
+    return await request.app.weather_app.get_flight_forecast_for_uav(lat, lon, uavmodel)
 
 
 # Get flight forecast for a specifiv UAV model
 # Get results in OCSM
-@data_router.get("/api/linkeddata/flight-forecast5/{uavmodel}/")
-async def get_flight_forecast_for_uav_ld(request: Request, lat: float, lon: float, uavmodel: str, payload: dict = Depends(authenticate_request),
-):
-    try:
-        result = await request.app.weather_app.get_flight_forecast_for_uav(lat, lon, uavmodel, ocsm=True)
-    except Exception as e:
-        logger.exception(e)
-        raise e
-    else:
-        return result
+@data_router.get("/api/linkeddata/flight-forecast5/{uavmodel}/", dependencies=[Depends(authenticate_request)])
+async def get_flight_forecast_for_uav_ld(request: Request, lat: float, lon: float, uavmodel: str):
+    return await request.app.weather_app.get_flight_forecast_for_uav(lat, lon, uavmodel, ocsm=True)
 
 
 # Forecast suitability of spray conditions
-@data_router.get("/api/data/spray-forecast/", response_model=List[SprayForecastResponse])
-async def get_spray_forecast(request: Request, lat: float, lon: float, payload: dict = Depends(authenticate_request)):
-    try:
-        result = await request.app.weather_app.get_spray_forecast(lat, lon)
-    except Exception as e:
-        logger.exception(e)
-        raise e
-    else:
-        return result
+@data_router.get("/api/data/spray-forecast/", dependencies=[Depends(authenticate_request)], response_model=List[SprayForecastResponse])
+async def get_spray_forecast(request: Request, lat: float, lon: float):
+    return await request.app.weather_app.get_spray_forecast(lat, lon)
 
 
 # Forecast suitability of spray conditions
 # Response in OCSM JSON-LD
-@data_router.get("/api/linkeddata/spray_forecast/")
-async def get_spray_forecast_ld(request: Request, lat: float, lon: float, payload: dict = Depends(authenticate_request)):
-    try:
-        result = await request.app.weather_app.get_spray_forecast(lat, lon, ocsm=True)
-    except Exception as e:
-        logger.exception(e)
-        raise e
-    else:
-        return result
+@data_router.get("/api/linkeddata/spray_forecast/", dependencies=[Depends(authenticate_request)])
+async def get_spray_forecast_ld(request: Request, lat: float, lon: float):
+    return await request.app.weather_app.get_spray_forecast(lat, lon, ocsm=True)
