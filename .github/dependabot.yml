@@ -1,0 +1,40 @@
+# Dependabot (GitHub) checks this repository's dependencies every day at 06:00 (Amsterdam time) and opens a pull
+# request when a newer version exists; the tests run on every pull request. Nothing is merged or deployed by itself:
+# a person reviews, merges and deploys. Security fixes come as their own pull requests as soon as GitHub knows of a
+# problem (switched on in the repository's settings). Minor and patch updates are grouped into one pull request per
+# kind of dependency and major ones into another, so a busy day still gives only a few.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "daily"
+      time: "06:00"
+      timezone: "Europe/Amsterdam"
+    groups:
+      python-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      python-major:
+        patterns: ["*"]
+        update-types: ["major"]
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "daily"
+      time: "06:00"
+      timezone: "Europe/Amsterdam"
+    ignore:
+      # Stay on this Python version (e.g. 3.12; each build takes its newest patch release). Moving to a newer
+      # Python is a decision of its own.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "daily"
+      time: "06:00"
+      timezone: "Europe/Amsterdam"
+    groups:
+      github-actions:
+        patterns: ["*"]
