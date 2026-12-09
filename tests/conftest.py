@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock
 
 import jwt
 from beanie import Document, init_beanie
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from mongomock_motor import AsyncMongoMockClient
 
 import src.utils as utils
@@ -68,7 +68,7 @@ async def app(openweathermap_srv):
 
 @pytest.fixture
 async def async_client(app):
-    async with AsyncClient(app=app, base_url="http://test") as ac:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         yield ac
 
 
