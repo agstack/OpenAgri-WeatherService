@@ -1,3 +1,7 @@
+"""Farm Calendar, through GateKeeper: its parcels and drones, and the THI, flight and spraying forecasts
+and THI alerts the service sends to it.
+"""
+
 import logging
 import asyncio
 import json
@@ -13,14 +17,18 @@ import backoff
 from src.core import config
 from src import utils
 from src.core.exceptions import RefreshJWTTokenError
+from src.models.uav import UAVModel
 from src.openagri_services.base import MicroserviceClient
-from src.openagri_services.interoperability import HasAgriParcel, MadeBySensorSchema, ObservationSchema, QuantityValueSchema, AlertSchema, RelatedObservation
+from src.openagri_services.interoperability import (
+    HasAgriParcel, MadeBySensorSchema, ObservationSchema, QuantityValueSchema, AlertSchema, RelatedObservation,
+)
 
 
 logger = logging.getLogger(__name__)
 
 class FarmCalendarServiceClient(MicroserviceClient):
 
+    """The Farm Calendar client of the scheduled jobs."""
     def __init__(self, app: FastAPI):
         super().__init__(base_url=config.GATEKEEPER_FARM_CALENDAR_API, service_name="Farm Calendar", app=app)
 
@@ -33,6 +41,7 @@ class FarmCalendarServiceClient(MicroserviceClient):
         max_tries=3
     )
     async def fetch_or_create_activity_type(self, activity_type: str, description: str, category="observation") -> str:
+        """The id of the activity type with this name, created when Farm Calendar doesn't have it."""
         act_jsonld = await self.get(f'/FarmCalendarActivityTypes/?name={activity_type}')
 
         if not self._get_activity_type_id(act_jsonld):
@@ -45,24 +54,24 @@ class FarmCalendarServiceClient(MicroserviceClient):
 
         return self._get_activity_type_id(act_jsonld)
 
-    # Create THI Observation Activity Type
     async def fetch_or_create_thi_activity_type(self) -> str:
+        """The id of the THI observation activity type, created when missing."""
         self.thi_activity_type = await self.fetch_or_create_activity_type(
             'THI_Observation',
             'Activity type collecting observed values for Temperature Humidity Index'
         )
         return self.thi_activity_type
 
-    # Create Flight Forecast Observation Activity Type
     async def fetch_or_create_flight_forecast_activity_type(self) -> str:
+        """The id of the flight forecast observation activity type, created when missing."""
         self.ff_activity_type = await self.fetch_or_create_activity_type(
             'Flight_Forecast_Observation',
             'Activity type collecting observed values for UAV Flight Forecast'
         )
         return self.ff_activity_type
 
-    # Create spray conditions forecast Observation Activity Type
     async def fetch_or_create_spray_forecast_activity_type(self) -> str:
+        """The id of the spraying forecast observation activity type, created when missing."""
         self.sp_activity_type = await self.fetch_or_create_activity_type(
             'Spray_Forecast_Observation',
             'Activity type collectins observed values for spray conditions forecast'
@@ -77,7 +86,6 @@ class FarmCalendarServiceClient(MicroserviceClient):
         graph = jsonld.get("@graph", [{}])
         return graph[0].get("@id", "") if graph else ""
 
-    # Fetch locations from FARM_CALENDAR_URI
     @backoff.on_exception(
         backoff.expo,
         (HTTPException,RefreshJWTTokenError),
@@ -85,6 +93,7 @@ class FarmCalendarServiceClient(MicroserviceClient):
         max_tries=3
     )
     async def fetch_locations(self):
+        """Farm Calendar's parcels with their farm, identifier and a location (lat, lon)."""
         response = await self.get('/FarmParcels/')
 
         locations = []
@@ -146,12 +155,11 @@ class FarmCalendarServiceClient(MicroserviceClient):
             return lat, lon
         return
 
-    # Fetch locations and cache them in memory
     async def fetch_and_cache_locations(self):
+        """Reads the parcels and keeps them in app.state."""
         self.app.state.locations = await self.fetch_locations()
         logging.info(f"Cached {len(self.app.state.locations)} locations.")
 
-    # Fetch UAV models the belong to user and cache them in memory
     @backoff.on_exception(
         backoff.expo,
         (HTTPException, RefreshJWTTokenError),
@@ -159,16 +167,17 @@ class FarmCalendarServiceClient(MicroserviceClient):
         max_tries=3
     )
     async def fetch_uavs(self):
-        response = await self.get(f'/AgriculturalMachines/')
-        uavmodels = [ uav.get("model") for uav in response.get("@graph", []) if uav.get("model", None)]
-        return uavmodels
+        """The models of the drones registered in Farm Calendar (agricultural machines), by parcel."""
+        response = await self.get('/AgriculturalMachines/')
+        known_models = [uav.model for uav in await UAVModel.find_all().to_list()]
+        return utils.drone_models_by_parcel(response.get("@graph", []), known_models)
 
-    # Fetch UAV models and cache the in memory
     async def fetch_and_cache_uavs(self):
+        """Reads the drones and keeps their models per parcel in app.state: {parcel id: [model, ...]}."""
         self.app.state.uavmodels = await self.fetch_uavs()
-        logging.info(f"Cached {len(self.app.state.uavmodels)} UAV machines.")
+        drones = sum(len(models) for models in self.app.state.uavmodels.values())
+        logging.info(f"Cached {drones} drone models on {len(self.app.state.uavmodels)} parcels.")
 
-    # Async function to post THI data with JWT authentication
     @backoff.on_exception(
         backoff.expo,
         (HTTPException, RefreshJWTTokenError),
@@ -176,6 +185,7 @@ class FarmCalendarServiceClient(MicroserviceClient):
         max_tries=3
     )
     async def send_thi(self, location_info):
+        """Posts the current THI of a parcel to Farm Calendar as an observation."""
         lat = location_info["lat"]
         lon = location_info["lon"]
         farm_name = location_info.get("farm_name", "Unknown Farm")
@@ -196,7 +206,8 @@ class FarmCalendarServiceClient(MicroserviceClient):
                 f"Parcel Identifier: {parcel_identifier}\n"
                 f"Location: lat {lat}, lon {lon}"
             ),
-            phenomenonTime=utils.convert_timestamp_to_string(current_timestamp, tz_offset=0, iso=True),   # tz_offset=0 to ensure UTC timestamp
+            # tz_offset=0 to ensure UTC timestamp
+            phenomenonTime=utils.convert_timestamp_to_string(current_timestamp, tz_offset=0, iso=True),
             hasAgriParcel=HasAgriParcel(**{"@id": parcel_id.replace("FarmParcel", "Parcel")}),
             hasResult=QuantityValueSchema(
                 **{
@@ -210,7 +221,6 @@ class FarmCalendarServiceClient(MicroserviceClient):
         logger.debug(json_payload)
         await self.post('/Observations/', json=json_payload)
 
-    # Async function to post Flight Forecast data with JWT authentication
     @backoff.on_exception(
         backoff.expo,
         (HTTPException, RefreshJWTTokenError),
@@ -218,13 +228,16 @@ class FarmCalendarServiceClient(MicroserviceClient):
         max_tries=3
     )
     async def send_flight_forecast(self, location_info, uavmodels):
+        """Posts the flight conditions of the parcel's drone models to Farm Calendar as observations."""
         lat = location_info["lat"]
         lon = location_info["lon"]
         farm_name = location_info.get("farm_name", "Unknown Farm")
         parcel_identifier = location_info.get("identifier", "Unknown")
         parcel_id = location_info.get("parcel_id", "")
 
-        fly_statuses = await self.app.weather_app.ensure_forecast_for_uavs_and_location(lat, lon, uavmodels, return_existing=False)
+        fly_statuses = await self.app.weather_app.ensure_forecast_for_uavs_and_location(
+            lat, lon, uavmodels, return_existing=False
+        )
         for fly_status in fly_statuses:
             phenomenon_time = fly_status.timestamp.isoformat()
             weather_str = f"Weather params: {json.dumps(fly_status.weather_params)}"
@@ -253,7 +266,6 @@ class FarmCalendarServiceClient(MicroserviceClient):
             logger.debug(json_payload)
             await self.post('/Observations/', json=json_payload)
 
-    # Async function to post spray conditions Forecast data with JWT authentication
     @backoff.on_exception(
         backoff.expo,
         (HTTPException, RefreshJWTTokenError),
@@ -261,6 +273,7 @@ class FarmCalendarServiceClient(MicroserviceClient):
         max_tries=3
     )
     async def send_spray_forecast(self, location_info):
+        """Posts the spraying conditions of a parcel to Farm Calendar as observations."""
         lat = location_info["lat"]
         lon = location_info["lon"]
         farm_name = location_info.get("farm_name", "Unknown Farm")
@@ -328,7 +341,6 @@ class FarmCalendarServiceClient(MicroserviceClient):
         },
     }
 
-    # Ensure all four THI alert activity types exist in Farm Calendar, cache severity→id mapping
     @backoff.on_exception(
         backoff.expo,
         (HTTPException, RefreshJWTTokenError),
@@ -336,6 +348,7 @@ class FarmCalendarServiceClient(MicroserviceClient):
         max_tries=3
     )
     async def fetch_or_create_thi_alert_activity_types(self) -> None:
+        """Makes sure the four THI alert activity types exist and keeps their ids by severity."""
         self.thi_alert_activity_type_ids = {}
         for severity, meta in self._THI_ALERT_ACTIVITY_TYPES.items():
             act_jsonld = await self.get(f'/FarmCalendarActivityTypes/?name={meta["name"]}')
@@ -354,7 +367,6 @@ class FarmCalendarServiceClient(MicroserviceClient):
             self.thi_alert_activity_type_ids[severity] = act_id
             logger.debug("THI alert activity type '%s' → %s", meta['name'], act_id)
 
-    # Post a colored Alert to Farm Calendar if THI exceeds the minor threshold
     @backoff.on_exception(
         backoff.expo,
         (HTTPException, RefreshJWTTokenError),
@@ -362,6 +374,9 @@ class FarmCalendarServiceClient(MicroserviceClient):
         max_tries=3
     )
     async def send_thi_alert(self, location_info):
+        """Posts a THI alert of the matching severity to Farm Calendar when the parcel's THI reaches the
+        lowest alert threshold.
+        """
         lat = location_info["lat"]
         lon = location_info["lon"]
         farm_name = location_info.get("farm_name", "Unknown Farm")

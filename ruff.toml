@@ -1,0 +1,16 @@
+# Code checks for the Weather service, run on every push by .github/workflows/tests.yml.
+# Check locally with: ruff check .
+target-version = "py312"
+
+[lint]
+# Ruff's default rule set (syntax errors, undefined or unused names and similar mistakes), plus: whitespace, lines
+# of at most 120 characters, a time limit on every outgoing request, and errors passed on with their cause.
+select = ["E4", "E5", "E7", "E9", "F", "W", "S113", "B904"]
+
+[lint.pycodestyle]
+max-line-length = 120
+
+[lint.per-file-ignores]
+"tests/*" = ["E501"]
+# The settings module needs its environment before anything imports it.
+"tests/conftest.py" = ["E402"]

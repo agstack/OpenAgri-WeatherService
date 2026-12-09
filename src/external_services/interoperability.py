@@ -1,3 +1,5 @@
+"""Conversion of the service's results to OCSM linked data (JSON-LD)."""
+
 import logging
 from collections import defaultdict
 from typing import List
@@ -19,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 class InteroperabilitySchema:
 
+    """The JSON-LD templates and the conversions that fill them."""
     context_schema = [
               "https://w3id.org/ocsm/main-context.jsonld",
               {
@@ -92,6 +95,7 @@ class InteroperabilitySchema:
     @classmethod
     def weather_data_to_jsonld(cls, wdata: WeatherData) -> JSONLDGraph:
 
+        """The THI of a weather reading as an OCSM observation."""
         graph = [
             FeatureOfInterest(
                         **{
@@ -134,6 +138,7 @@ class InteroperabilitySchema:
 
     @classmethod
     def predictions_to_jsonld(cls, predictions: List[Prediction], spatial_entity: Point) -> dict:
+        """Forecast predictions as OCSM observation collections, one per time step."""
         property_schema = cls.property_schema
         semantic_data = utils.deepcopy_dict(cls.schema)
 
@@ -149,7 +154,9 @@ class InteroperabilitySchema:
                 collection_schema["description"] = "5-day weather forecast"
                 collection_schema["resultTime"] = timestamp
                 collection_schema["phenomenonTime"] = timestamp
-                collection_schema["hasFeatureOfInterest"]["@id"] = utils.generate_uuid("weather:forecast:foi", spatial_entity.id)
+                collection_schema["hasFeatureOfInterest"]["@id"] = utils.generate_uuid(
+                    "weather:forecast:foi", spatial_entity.id
+                )
                 collection_schema["hasFeatureOfInterest"]["@type"].append(spatial_entity.type)
                 collection_schema["hasFeatureOfInterest"]["lat"] = spatial_entity.location.coordinates[0]
                 collection_schema["hasFeatureOfInterest"]["long"] = spatial_entity.location.coordinates[1]
@@ -169,13 +176,16 @@ class InteroperabilitySchema:
 
                     collection_schema["hasMember"].append(item_schema)
                 semantic_data['@graph'].append(collection_schema)
-        except Exception as e: # pylint: disable=W0718:broad-exception-caught
-            logger.exception(e)
+        except Exception:
+            # It used to return None here, which the endpoint answered as null.
+            logger.exception("The forecast couldn't be converted to linked data")
+            raise
         else:
             return semantic_data
 
     @classmethod
     def serialize_flystatus(cls, statuses: List[FlyStatus]) -> JSONLDGraph:
+        """Flight conditions as OCSM observations of the drone model."""
         first = statuses[0]
         graph = [
                     FeatureOfInterest(
@@ -190,7 +200,8 @@ class InteroperabilitySchema:
             graph.append(FlightConditionObservation(
                 **{
                                 "@id": utils.generate_urn(FlyStatus.__name__, obj_id=fs.id),
-                                "description": f"Flight conditions for a {fs.uav_model} drone model on 2025-03-05T18:00:00",
+                                "description": f"Flight conditions for a {fs.uav_model} drone model on "
+                                               "2025-03-05T18:00:00",
                                 "hasFeatureOfInterest": utils.generate_urn('Location', obj_id=fs.location.id),
                                 "madeBySensor": utils.generate_urn(FlyStatus.__name__, 'model', obj_id=fs.uav_model),
                                 "weatherSource": "openweathermaps",
@@ -224,6 +235,7 @@ class InteroperabilitySchema:
 
     @classmethod
     def serialize_spray_forecasts(cls, forecasts: List[SprayForecast]) -> JSONLDGraph:
+        """Spraying conditions, with the status of each measurement, as OCSM observations."""
         first = forecasts[0]
         graph = [
             FeatureOfInterest(

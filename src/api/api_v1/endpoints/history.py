@@ -1,6 +1,8 @@
+"""Past weather from Open-Meteo, served from the cache of a nearby location when there is one."""
+
 import logging
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 
 from src.api.deps import authenticate_request
 from src.models.history_data import DailyHistory, HourlyHistory
@@ -13,8 +15,12 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-@router.post("/hourly/", response_model=HourlyResponse)
-async def get_hourly_history(q: HourlyQuery, payload: dict = Depends(authenticate_request)):
+@router.post("/hourly/", dependencies=[Depends(authenticate_request)], response_model=HourlyResponse)
+async def get_hourly_history(q: HourlyQuery):
+    """Hourly values of the variables asked for, for a period.
+
+    From the cached location within radius_km when there is one, else straight from Open-Meteo (not cached).
+    """
     point = {"type": "Point", "coordinates": [q.lon, q.lat]}
 
     # Find the nearest location first
@@ -70,8 +76,12 @@ async def get_hourly_history(q: HourlyQuery, payload: dict = Depends(authenticat
     )
 
 
-@router.post("/daily/", response_model=DailyResponse)
-async def get_daily_history(q: DailyQuery, payload: dict = Depends(authenticate_request)):
+@router.post("/daily/", dependencies=[Depends(authenticate_request)], response_model=DailyResponse)
+async def get_daily_history(q: DailyQuery):
+    """Daily values of the variables asked for, for a period.
+
+    From the cached location within radius_km when there is one, else straight from Open-Meteo (not cached).
+    """
     point = {"type": "Point", "coordinates": [q.lon, q.lat]}
 
     # Find the nearest location first

@@ -1,3 +1,5 @@
+"""Helpers: JSON paths, ids, timestamps, THI, the drone list, and the flight and spraying evaluations."""
+
 import base64
 import math
 import csv
@@ -26,10 +28,12 @@ logger = logging.getLogger(__name__)
 
 
 def deepcopy_dict(d: dict) -> dict:
+    """A deep copy of the dict."""
     return copy.deepcopy(d)
 
 
 def extract_value_from_dict_path(d: dict, path: list):
+    """The value at the path of keys in nested dicts, or None where a key is missing."""
     return functools.reduce(
                 lambda elem, current_path: elem[current_path] if elem and current_path in elem else None,
                 path,
@@ -37,9 +41,8 @@ def extract_value_from_dict_path(d: dict, path: list):
             )
 
 
-# Convert UNIX timestamp in string in format HH:MM:SS
-# Optionally select ISO8601 format string
 def convert_timestamp_to_string(dt_timestamp, tz_offset, iso=False):
+    """A UNIX timestamp in the given UTC offset as HH:MM:SS, or as ISO 8601 with iso=True."""
     tz = timezone(timedelta(seconds=tz_offset))
     dt_object =  datetime.fromtimestamp(dt_timestamp, tz=tz)
 
@@ -48,8 +51,8 @@ def convert_timestamp_to_string(dt_timestamp, tz_offset, iso=False):
     return dt_object.strftime("%H:%M:%S")
 
 
-# List application routes
 def list_routes_from_routers(routers: list[APIRouter]):
+    """The routes of the routers."""
     routes = []
     for router in routers:
         for route in router.routes:
@@ -58,41 +61,43 @@ def list_routes_from_routers(routers: list[APIRouter]):
     return routes
 
 
-# Function to generate a UUID with a specific prefix
 def generate_uuid(prefix, identifier=None):
+    """An id `prefix:uuid`, with a new uuid unless one is given."""
     return f"urn:openagri:{prefix}:{identifier if identifier else uuid.uuid4()}"
 
 URN_BASE_NAMESPACE = 'urn:openagri'
 
-# Generate prefix for OCSM ids
 def generate_urn_prefix(*class_names):
+    """The URN prefix of OCSM ids for the class names."""
     urn_prefix = ':'.join([URN_BASE_NAMESPACE] + list(*class_names))
     return urn_prefix
 
-# Generate OCSM ids
 def generate_urn(*class_names, obj_id):
+    """An OCSM id: the URN prefix of the class names, then the object's id."""
     urn_prefix = generate_urn_prefix(class_names)
     return f'{urn_prefix}:{obj_id}'
 
 
 async def http_get(url: str) -> dict:
+    """The JSON answer to a GET request; httpx.HTTPError for an error answer or a failed request."""
     async with httpx.AsyncClient() as client:
         r = await client.get(url)
         r.raise_for_status()
         return r.json()
 
 
-## Temperature Humidity Index
-# https://www.pericoli.com/en/temperature-humidity-index-what-you-need-to-know-about-it/
 def calculate_thi(temperature: float, relative_humidity: float) -> float:
+    """The Temperature-Humidity Index from the temperature (°C) and relative humidity (%).
+
+    See https://www.pericoli.com/en/temperature-humidity-index-what-you-need-to-know-about-it/
+    """
     relative_humidity = relative_humidity / 100 # Convert to % percentage
     thi = (0.8 * temperature) + (relative_humidity * (temperature - 14.4)) + 46.4
     return round(thi, 2)
 
 
-# Classify a THI value into a severity level using configurable thresholds.
-# Returns None when THI is below the minor threshold (no alert warranted).
 def classify_thi_severity(thi: float) -> Optional[str]:
+    """The THI alert severity by the configured thresholds, or None below the lowest (no alert)."""
     from src.core import config
     if thi >= config.THI_THRESHOLD_CRITICAL:
         return "critical"
@@ -109,27 +114,30 @@ def number_to_base32_string(num: float) -> str:
     '''
     Explanation:
 
-    Struct Packing: struct.pack('>q', num) converts the integer number to a byte array in big-endian format using the >q format (signed long long, 8 bytes).
+    Struct Packing: struct.pack('>q', num) converts the integer number to a byte array in big-endian format using
+    the >q format (signed long long, 8 bytes).
     Base32 Encoding: base64.b32encode encodes the byte array to a base-32 encoded bytes object.
     Decoding: .decode('utf-8') converts the bytes object to a string.
     Stripping Equals: .rstrip('=') removes any trailing equal signs used for padding in base-32 encoding.
     '''
     # Convert the number to a byte array
     byte_array = struct.pack('>q', num)  # Use '>q' for long long (8 bytes)
-    
+
     # Encode the byte array using base32
     base32_encoded = base64.b32encode(byte_array).decode('utf-8').rstrip('=')
-    
+
     return base32_encoded
 
 
 def load_class(classpath):
+    """The class at a dotted path, such as package.module.ClassName."""
     modulename, classname = classpath.rsplit('.', 1)
     module = import_module(modulename)
     return getattr(module, classname)
 
 
 def load_classes(pathname, base_classes):
+    """The subclasses of base_classes in the modules matching the glob pattern."""
     classes = []
     for path in glob.glob(pathname, recursive=True):
         # Handle both Windows and Unix path separators
@@ -142,8 +150,10 @@ def load_classes(pathname, base_classes):
     return classes
 
 
-# Reads the CSV file without pandas and inserts data into MongoDB
 async def load_uavs_from_csv(csv_path: str):
+    """Loads the drone models of a CSV file (UTF-8, without BOM) into MongoDB: new models are added, changed
+    limits updated.
+    """
     logger.debug("Loading UAV models from: %s", csv_path)
     # Read all CSV entries into memory
     # NOTE: It is important CSV file is encoded in UTF-8 without BOM
@@ -188,9 +198,9 @@ async def load_uavs_from_csv(csv_path: str):
             ):
 
                 model.min_operating_temp = uav_data["min_operating_temp"]
-                model.min_operating_temp = uav_data["max_operating_temp"]
-                model.min_operating_temp = uav_data["max_wind_speed"]
-                model.min_operating_temp = uav_data["precipitation_tolerance"]
+                model.max_operating_temp = uav_data["max_operating_temp"]
+                model.max_wind_speed = uav_data["max_wind_speed"]
+                model.precipitation_tolerance = uav_data["precipitation_tolerance"]
                 # Prepare model for update
                 updates.append(model)
         else:
@@ -213,14 +223,14 @@ async def load_uavs_from_csv(csv_path: str):
 
 
 def calculate_wet_bulb(t_dry, rh_percent):
-    """
-    Calculate wet bulb temperature using Stull's empirical formula.
+    """Calculate wet bulb temperature using Stull's empirical formula.
+
     https://journals.ametsoc.org/view/journals/apme/50/11/jamc-d-11-0143.1.xml
-    
+
     Parameters:
     t_dry (float): Dry bulb temperature in Celsius
     rh_percent (float): Relative humidity as a percentage (0-100)
-    
+
     Returns:
     float: Wet bulb temperature in Celsius
 
@@ -236,8 +246,10 @@ def calculate_wet_bulb(t_dry, rh_percent):
 
 
 
-# Determines flight conditions based on uav specifications and weather data
 async def evaluate_flight_conditions(uav: UAVModel, weather: dict) -> FlightStatus:
+    """Whether the drone can fly in the weather: NOT OK outside its temperature, wind or rain limits,
+    MARGINAL in some rain, at 80% of its wind limit or with a high chance of rain it can't take, else OK.
+    """
     temp = weather["temp"]
     wind = weather["wind"]
     precipitation_prob = weather["precipitation"]
@@ -250,28 +262,12 @@ async def evaluate_flight_conditions(uav: UAVModel, weather: dict) -> FlightStat
     if wind >= uav.max_wind_speed * 0.8 or rain > 0:
         return FlightStatus.MARGINAL
 
-    # Temperature check
-    if temp < uav.min_operating_temp or temp > uav.max_operating_temp:
-        return FlightStatus.NOT_OK
-
-    # Wind speed check
-    if wind > uav.max_wind_speed:
-        return FlightStatus.NOT_OK
-
-    # Precipitation check
-    if rain > uav.precipitation_tolerance:
-        return FlightStatus.NOT_OK
-
-    # Marginal check on wind speed
-    if wind >= uav.max_wind_speed * 0.8:
-        return FlightStatus.MARGINAL
-
     # Additional check for high probability of rain and UAVs with 0 mm/h tolerance
     if precipitation_prob > 0.7 and uav.precipitation_tolerance == 0:
         return FlightStatus.MARGINAL
     if precipitation_prob > 0.7 and uav.precipitation_tolerance * 0.8 <= rain:
         return FlightStatus.MARGINAL
-    
+
     return FlightStatus.OK
 
 #   Evaluate spray conditions based on weather data
@@ -288,48 +284,67 @@ async def evaluate_flight_conditions(uav: UAVModel, weather: dict) -> FlightStat
 #   Returns:
 #   - tuple: (SprayStatus enum value, dictionary of individual parameter statuses)
 #
-def evaluate_spray_conditions(temp, wind, precipitation, humidity, delta_t):
-    status = {}
-
-    # Temperature Check
+def _temperature_status(temp) -> SprayStatus:
+    # Below 4 °C there is a risk of frost and sprays barely work on cold plants;
+    # 4-8 °C is marginal; 8-18 °C is the best range; above 25 °C droplets evaporate quickly.
+    if temp < 4:
+        return SprayStatus.UNSUITABLE
+    if temp < 8:
+        return SprayStatus.MARGINAL
     if temp < 18:
-        status["temperature_status"] = SprayStatus.OPTIMAL
-    elif 18 <= temp <= 25:
-        status["temperature_status"] = SprayStatus.MARGINAL
-    else:
-        status["temperature_status"] = SprayStatus.UNSUITABLE
+        return SprayStatus.OPTIMAL
+    if temp <= 25:
+        return SprayStatus.MARGINAL
+    return SprayStatus.UNSUITABLE
 
-    # Wind Speed Check
+
+def _wind_status(wind) -> SprayStatus:
     if wind < 15:
-        status["wind_status"] = SprayStatus.OPTIMAL
-    elif 15 <= wind <= 25:
-        status["wind_status"] = SprayStatus.MARGINAL
-    else:
-        status["wind_status"] = SprayStatus.UNSUITABLE
+        return SprayStatus.OPTIMAL
+    if 15 <= wind <= 25:
+        return SprayStatus.MARGINAL
+    return SprayStatus.UNSUITABLE
 
-    # Precipitation Check
+
+def _precipitation_status(precipitation) -> SprayStatus:
     if precipitation == 0:
-        status["precipitation_status"] = SprayStatus.OPTIMAL
-    elif 0 < precipitation <= 0.1:
-        status["precipitation_status"] = SprayStatus.MARGINAL
-    else:
-        status["precipitation_status"] = SprayStatus.UNSUITABLE
+        return SprayStatus.OPTIMAL
+    if 0 < precipitation <= 0.1:
+        return SprayStatus.MARGINAL
+    return SprayStatus.UNSUITABLE
 
-    # Humidity Check
+
+def _humidity_status(humidity) -> SprayStatus:
     if 60 <= humidity <= 85:
-        status["humidity_status"] = SprayStatus.OPTIMAL
-    elif 45 <= humidity < 60 or 85 < humidity <= 95:
-        status["humidity_status"] = SprayStatus.MARGINAL
-    else:
-        status["humidity_status"] = SprayStatus.UNSUITABLE
+        return SprayStatus.OPTIMAL
+    if 45 <= humidity < 60 or 85 < humidity <= 95:
+        return SprayStatus.MARGINAL
+    return SprayStatus.UNSUITABLE
 
-    # Delta T Check
+
+def _delta_t_status(delta_t) -> SprayStatus:
     if 2 <= delta_t <= 8:
-        status["delta_t_status"] = SprayStatus.OPTIMAL
-    elif 0 <= delta_t < 2 or 8 < delta_t <= 10:
-        status["delta_t_status"] = SprayStatus.MARGINAL
-    else:
-        status["delta_t_status"] = SprayStatus.UNSUITABLE
+        return SprayStatus.OPTIMAL
+    if 0 <= delta_t < 2 or 8 < delta_t <= 10:
+        return SprayStatus.MARGINAL
+    return SprayStatus.UNSUITABLE
+
+
+def evaluate_spray_conditions(temp, wind, precipitation, humidity, delta_t):
+    """The spraying condition and the status of each measurement.
+
+    temp in °C, wind in km/h, precipitation in mm, humidity in %, delta_t (dry minus wet-bulb
+    temperature) in °C. Returns (overall status, {measurement: status}); the overall status is the worst
+    of them.
+    """
+    # One status per measurement, in this order (the answer lists them so), then the worst of them overall.
+    status = {
+        "temperature_status": _temperature_status(temp),
+        "wind_status": _wind_status(wind),
+        "precipitation_status": _precipitation_status(precipitation),
+        "humidity_status": _humidity_status(humidity),
+        "delta_t_status": _delta_t_status(delta_t),
+    }
 
     # Determine overall spray condition
     if SprayStatus.UNSUITABLE in status.values():
@@ -341,3 +356,53 @@ def evaluate_spray_conditions(temp, wind, precipitation, humidity, delta_t):
 
     return spray_condition, status
 
+
+def normalise_model_name(name: str) -> str:
+    """A drone model name compared without case or extra spaces: "mavic  pro" is "Mavic Pro"."""
+    return " ".join((name or "").split()).casefold()
+
+
+def match_uav_models(requested: list, known: list) -> tuple:
+    """The known UAVModels for the requested model names, ignoring case and extra spaces.
+
+    Returns (found models, requested names that match no known model). Each known model
+    appears once in the result, even if it was requested under two spellings.
+    """
+    lookup = {normalise_model_name(uav.model): uav for uav in known}
+    found, missing, seen = [], [], set()
+    for name in requested:
+        uav = lookup.get(normalise_model_name(name))
+        if uav is None:
+            missing.append(name)
+        elif uav.model not in seen:
+            seen.add(uav.model)
+            found.append(uav)
+    return found, missing
+
+
+def drone_models_by_parcel(machines: list, known_models: list) -> dict:
+    """Drone model names per parcel, from Farm Calendar's machines.
+
+    Keyed by the parcel's ID (the part of its URN after the last colon). Machines typed as
+    drones ("uav") count. Machines whose type is still "unspecified" count only when their
+    model is a known drone, so older drones keep their forecasts until someone sets a type.
+    A Farm Calendar without machine types counts every machine, as before. Machines with no
+    parcel can't be placed and are left out.
+    """
+    known = {normalise_model_name(model) for model in known_models}
+    by_parcel = {}
+    for machine in machines:
+        model = (machine.get("model") or "").strip()
+        if not model:
+            continue
+        machine_type = machine.get("machine_type")
+        if machine_type is not None and machine_type != "uav":
+            if machine_type != "unspecified" or normalise_model_name(model) not in known:
+                continue
+        parcel_id = ((machine.get("hasAgriParcel") or {}).get("@id") or "").split(":")[-1]
+        if not parcel_id:
+            continue
+        models = by_parcel.setdefault(parcel_id, [])
+        if model not in models:
+            models.append(model)
+    return by_parcel

@@ -1,16 +1,16 @@
-from datetime import datetime, timezone
+"""Locations whose past month of weather is kept (cached) and refreshed daily."""
+
 import logging
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-# from src.scheduler import scheduler
 from src.api.deps import authenticate_request
 from src.scheduler import scheduler
 from src.core import config
 from src.core import dao
 from src.models.history_data import CachedLocation, DailyHistory, HourlyHistory
-from src.schemas.history_data import CachedLocationIn, CachedLocationOut, CachedLocationsIn
+from src.schemas.history_data import CachedLocationOut, CachedLocationsIn
 from src.services.cache_loader import fetch_and_cache_last_month
 from src.services.jobs import update_sliding_window
 
@@ -19,8 +19,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.get("/locations/", response_model=List[CachedLocationOut])
-async def list_locations(payload: dict = Depends(authenticate_request)):
+@router.get("/locations/", dependencies=[Depends(authenticate_request)], response_model=List[CachedLocationOut])
+async def list_locations():
+    """Every cached location."""
     docs = await CachedLocation.find_all().to_list()
     return [
         CachedLocationOut(
@@ -32,15 +33,17 @@ async def list_locations(payload: dict = Depends(authenticate_request)):
         ) for doc in docs
     ]
 
-@router.get("/locations/by-coordinates/", response_model=CachedLocationOut)
+@router.get(
+    "/locations/by-coordinates/", dependencies=[Depends(authenticate_request)], response_model=CachedLocationOut
+)
 async def get_location_by_coordinates(
     lat: float = Query(..., description="Latitude"),
     lon: float = Query(..., description="Longitude"),
-    payload: dict = Depends(authenticate_request)
 ):
+    """The cached location at exactly these coordinates; 404 when there is none."""
     point = {"type": "Point", "coordinates": [lon, lat]}
     location = await CachedLocation.find_one(CachedLocation.location == point)
-    
+
     if not location:
         raise HTTPException(status_code=404, detail="Location not found")
 
@@ -52,13 +55,13 @@ async def get_location_by_coordinates(
         created_at=str(location.created_at)
     )
 
-@router.get("/locations/exists-in-radius/")
+@router.get("/locations/exists-in-radius/", dependencies=[Depends(authenticate_request)])
 async def check_location_exists(
     lat: float,
     lon: float,
     radius: int = Depends(lambda: config.LOCATION_RADIUS_METERS),
-    payload: dict = Depends(authenticate_request)
 ):
+    """The cached location within the radius of these coordinates; 404 when there is none."""
     nearby = await dao.find_location_nearby(lat, lon, radius)
     if not nearby:
         raise HTTPException(status_code=404, detail="Location not found")
@@ -72,8 +75,12 @@ async def check_location_exists(
     )
 
 
-@router.post("/locations/", response_model=List[CachedLocationOut])
-async def add_locations(data: CachedLocationsIn, payload: dict = Depends(authenticate_request)):
+@router.post("/locations/", dependencies=[Depends(authenticate_request)], response_model=List[CachedLocationOut])
+async def add_locations(data: CachedLocationsIn):
+    """Adds the locations not cached yet and caches their past month of weather.
+
+    A location whose weather can't be fetched is taken out again and left out of the answer.
+    """
     result = []
 
     for loc in data.locations:
@@ -82,37 +89,31 @@ async def add_locations(data: CachedLocationsIn, payload: dict = Depends(authent
         if not existing:
             doc = CachedLocation(name=loc.name, location=geo)
             await doc.insert()
-            result.append(doc)
 
             try:
                 # Fetch & cache
                 await fetch_and_cache_last_month(loc.lat, loc.lon, config.OM_CACHE_VARIABLES)
-
-                # 👉 schedule daily update task
-                # scheduler.add_job(
-                #     lambda: update_sliding_window(loc.lat, loc.lon),
-                #     trigger="cron", hour=0, minute=1, id=f"update_{loc.lat}_{loc.lon}"
-                # )
-
-                result.append(doc)
-
-            except Exception as e:
+            except Exception:  # logged; the location is taken out again and left out of the answer
                 await doc.delete()  # Rollback location insert
-                # Optional: log error
-                logger.exception(f"❌ Failed to cache location {loc.lat},{loc.lon}: {e}")
+                logger.exception("Failed to cache location %s,%s; it was not added", loc.lat, loc.lon)
+            else:
+                result.append(doc)
 
     return [
         CachedLocationOut(
-            id=str(l.id),
-            name=l.name,
-            lat=l.location["coordinates"][1],
-            lon=l.location["coordinates"][0],
-            created_at=str(l.created_at)
-        ) for l in result
+            id=str(loc.id),
+            name=loc.name,
+            lat=loc.location["coordinates"][1],
+            lon=loc.location["coordinates"][0],
+            created_at=str(loc.created_at)
+        ) for loc in result
     ]
 
-@router.post("/locations/unique/", response_model=List[CachedLocationOut])
-async def add_unique_locations(data: CachedLocationsIn, payload: dict = Depends(authenticate_request)):
+@router.post("/locations/unique/", dependencies=[Depends(authenticate_request)], response_model=List[CachedLocationOut])
+async def add_unique_locations(data: CachedLocationsIn):
+    """Adds the locations with no cached location nearby, caches their past month of weather and schedules the
+    daily update. A location whose weather can't be fetched is taken out again; 409 when none was added.
+    """
     added = []
 
     for loc in data.locations:
@@ -141,13 +142,13 @@ async def add_unique_locations(data: CachedLocationsIn, payload: dict = Depends(
 
             added.append(doc)
 
-        except Exception as e:
+        except Exception:  # logged; the location and its history are taken out again
             # Rollback location insert
             await doc.delete()
-             # Delete related history documents if they exist
+            # Delete related history documents if they exist
             await HourlyHistory.find(HourlyHistory.location == geo).delete()
             await DailyHistory.find(DailyHistory.location == geo).delete()
-            logger.exception(f"❌ Failed to cache location {loc.lat},{loc.lon}: {e}")
+            logger.exception("Failed to cache location %s,%s; it was not added", loc.lat, loc.lon)
 
     if not added:
         raise HTTPException(status_code=409, detail="All locations already exist nearby")
@@ -162,8 +163,9 @@ async def add_unique_locations(data: CachedLocationsIn, payload: dict = Depends(
         ) for d in added
     ]
 
-@router.delete("/locations/{location_id}/")
-async def delete_location(location_id: str, payload: dict = Depends(authenticate_request)):
+@router.delete("/locations/{location_id}/", dependencies=[Depends(authenticate_request)])
+async def delete_location(location_id: str):
+    """Deletes a cached location, its weather history and its daily update; 404 when there is none."""
     loc = await CachedLocation.get(location_id)
     if not loc:
         raise HTTPException(status_code=404, detail="Location not found")
@@ -175,15 +177,13 @@ async def delete_location(location_id: str, payload: dict = Depends(authenticate
     await HourlyHistory.find(HourlyHistory.location == geo).delete()
     await DailyHistory.find(DailyHistory.location == geo).delete()
 
-    # remove background task
+    # Remove the location's daily history update
+    job_id = f"update_sliding_{lat}_{lon}"
     try:
-        # Remove related scheduled job
-        for job_prefix in ["update_sliding"]:
-            job_id = f"{job_prefix}_{lat}_{lon}"
-            if scheduler.get_job(job_id):
-                scheduler.remove_job(job_id)
-    except Exception:
-        pass
+        if scheduler.get_job(job_id):
+            scheduler.remove_job(job_id)
+    except Exception:  # logged; the location is removed all the same
+        logger.exception("Couldn't remove the scheduled update %s", job_id)
 
     await loc.delete()
     return {"detail": "Location and history removed"}

@@ -1,3 +1,5 @@
+"""Caching a location's past month of weather."""
+
 from datetime import date, timedelta, datetime, timezone
 
 from src.models.history_data import HourlyHistory, HourlyObservation
@@ -5,6 +7,7 @@ from src.models.history_data import DailyHistory, DailyObservation
 from src.external_services.openmeteo import WeatherClientFactory
 
 async def fetch_and_cache_last_month(lat: float, lon: float, variables: dict[str, list[str]]):
+    """Fetches the past 32 days of daily and hourly values from Open-Meteo and saves them for the location."""
     start = date.today() - timedelta(days=32)
     end = date.today()
     provider = WeatherClientFactory.get_provider()

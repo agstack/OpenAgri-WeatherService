@@ -1,3 +1,9 @@
+import os
+
+# The settings module requires a signing key; the tests use a throwaway one.
+os.environ.setdefault("JWT_KEY", "test-signing-key-not-a-secret")
+os.environ.setdefault("WEATHER_SRV_OPENWEATHERMAP_API_KEY", "test-key-not-a-secret")   # the client refuses to run without one
+
 """
 Pytest configuration and shared fixtures for all tests.
 This file is automatically loaded by pytest.

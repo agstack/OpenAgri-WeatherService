@@ -23,3 +23,5 @@ scripts
 # Ignore compiled protobuf files
 *_pb2.py
 dev/
+# The test coverage report (pytest --cov)
+coverage.xml

@@ -54,7 +54,7 @@ class TestOpenWeatherMap:
         lat, lon = (42.424242, 24.242424)
         with pytest.raises(Exception):
             await openweathermap_srv.get_weather_forecast5days_ld(lat, lon)
-    
+
     @pytest.mark.anyio
     async def test_get_thi_ocm_set_to_false_saves_and_returns_weather_data(
         self,
@@ -67,7 +67,7 @@ class TestOpenWeatherMap:
 
         openweathermap_srv.save_weather_data_thi.assert_called_once_with(40.7128, -74.0060)
         assert result == mock_weather_data
-    
+
     @pytest.mark.anyio
     async def test_get_thi_ocm_set_to_true_saves_and_returns_weather_data_jsonld(
         self,
@@ -82,5 +82,5 @@ class TestOpenWeatherMap:
         openweathermap.InteroperabilitySchema.weather_data_to_jsonld.assert_called_once_with(mock_weather_data)
         assert result == {"@context": {}}
 
-    
+
 

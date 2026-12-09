@@ -1,0 +1,39 @@
+name: Tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          # The same version as the images (Dockerfile.x86_64, Dockerfile.arm64).
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-test.txt ruff==0.17.6
+
+      - name: Check the code
+        run: ruff check .
+
+      # The tests use an in-memory MongoDB (mongomock) and replace OpenWeatherMap, Open-Meteo, GateKeeper and
+      # Farm Calendar with fakes, so nothing else needs to run.
+      - name: Run the tests
+        run: python -m pytest

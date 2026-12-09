@@ -1,3 +1,5 @@
+"""Points: the places forecasts and weather readings belong to."""
+
 from enum import Enum
 from uuid import uuid4, UUID
 from typing import Optional, List
@@ -7,6 +9,7 @@ from pydantic import Field
 
 
 class PointTypeEnum(str, Enum):
+    """What a point stands for."""
     station = 'station'
     crop = 'crop'
     field = 'field'
@@ -17,26 +20,31 @@ class PointTypeEnum(str, Enum):
 
 
 class GeoJSONTypeEnum(str, Enum):
+    """The GeoJSON geometry types used."""
     POINT = 'Point'
     POLYGON = 'POLYGON'
 
 
 class GeoJSON(Document):
+    """A GeoJSON geometry."""
     id: UUID = Field(default_factory=uuid4)
     type: GeoJSONTypeEnum
     coordinates: List
 
     class Config:
+        """Enums are stored by value."""
         use_enum_values = True
 
 
 class Point(Document):
+    """A place with its location."""
     id: UUID = Field(default_factory=uuid4)
     title: Optional[str] = None
     type: PointTypeEnum
     location: Optional[GeoJSON] = None
 
     class Config:
+        """Enums are stored by value; an example for the API description."""
         use_enum_values = True
         json_schema_extra = {
             "example": {
@@ -51,4 +59,5 @@ class Point(Document):
         }
 
     class Settings:
+        """The collection."""
         name = "points"

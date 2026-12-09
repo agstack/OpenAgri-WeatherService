@@ -4,7 +4,7 @@ Tests OpenWeatherMap and Open-Meteo API interactions with realistic mock respons
 """
 
 from datetime import date
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import HTTPError
@@ -65,15 +65,19 @@ class TestOpenWeatherMapApi:
         mock_point = MagicMock()
         mock_point.type = "station"
         openweathermap_srv.dao.find_or_create_point.return_value = mock_point
+        # Storing the predictions needs the database; the parsing step is replaced here (it used to fail on the
+        # fake point and return None, which this test accepted).
+        parse = AsyncMock(return_value=["prediction"])
         with patch(
             "src.external_services.openweathermap.utils.http_get"
-        ) as mock_http_get:
+        ) as mock_http_get, patch.object(openweathermap_srv, "parseForecast5dayResponse", parse):
             mock_http_get.return_value = mock_owm_5day_forecast_response
             result = await openweathermap_srv.get_weather_forecast5days(
                 40.7128, -74.0060
             )
-            assert result is None or isinstance(result, list)
+            assert result == ["prediction"]
             mock_http_get.assert_called_once()
+            parse.assert_awaited_once_with(mock_point, mock_owm_5day_forecast_response)
 
     @pytest.mark.anyio
     async def test_get_weather_successful_api_response(
@@ -111,7 +115,7 @@ class TestOpenWeatherMapApi:
             mock_http_get.side_effect = error
             with pytest.raises(SourceError) as exc_info:
                 await openweathermap_srv.get_weather_forecast5days(40.7128, -74.0060)
-            assert str(exc_info.value).startswith("Request to")
+            assert str(exc_info.value).startswith("OpenWeatherMap could not provide")
 
 
 class TestOpenMeteoApi:
@@ -241,3 +245,31 @@ class TestOpenMeteoApi:
                     end=date(2024, 1, 7),
                     variables=["temperature_2m_max"],
                 )
+
+
+@pytest.mark.asyncio
+async def test_no_api_key_gives_a_clear_message(monkeypatch):
+    """Without a key the client says what is missing instead of sending a request that fails."""
+    from src.core import config
+    from src.external_services.openweathermap import NO_KEY_MESSAGE, OpenWeatherMap
+
+    monkeypatch.setattr(config, "OPENWEATHERMAP_API_KEY", "")
+    api = OpenWeatherMap()
+    api.setup_dao(MagicMock(find_predictions_for_point=AsyncMock(return_value=None)))
+    with pytest.raises(SourceError) as error:
+        await api.get_predictions(50.0, 3.0)
+    assert str(error.value) == NO_KEY_MESSAGE
+
+
+@pytest.mark.asyncio
+async def test_no_api_key_spray_forecast_answers_503(monkeypatch):
+    """The spray forecast, which reaches OpenWeatherMap on its own path, gives the same clear answer."""
+    from fastapi import HTTPException
+    from src.core import config
+    from src.external_services.openweathermap import NO_KEY_MESSAGE, OpenWeatherMap
+
+    monkeypatch.setattr(config, "OPENWEATHERMAP_API_KEY", "")
+    api = OpenWeatherMap()
+    with pytest.raises(HTTPException) as error:
+        await api._generate_spray_forecasts(50.0, 3.0, save_to_db=False)
+    assert error.value.status_code == 503 and error.value.detail == NO_KEY_MESSAGE
