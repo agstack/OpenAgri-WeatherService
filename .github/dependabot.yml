@@ -18,6 +18,12 @@ updates:
       python-major:
         patterns: ["*"]
         update-types: ["major"]
+    ignore:
+      # beanie pins lazy-model to one exact version, so lazy-model only moves together with beanie.
+      - dependency-name: "lazy-model"
+      # beanie 2 replaces motor with PyMongo's async API: a code change of its own, not a routine update.
+      - dependency-name: "beanie"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
