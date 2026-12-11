@@ -55,6 +55,7 @@ class Application(fastapi.FastAPI):
         self.weather_app = self.setup_weather_app()
         self.setup_uavs()
         self.setup_routes()
+        self.setup_version()
         self.setup_openapi()
         self.setup_middlewares()
         self.setup_fc_jobs()
@@ -161,6 +162,16 @@ class Application(fastapi.FastAPI):
             app.openapi_schema = openapi_schema
 
         self.router.add_event_handler(event_type="startup", func=partial(add_openapi_schema, app=self))
+        return
+
+    def setup_version(self):
+
+        """GET /version: the commit this image was built from (OPENAGRI_COMMIT), for the GateKeeper's version check.
+        Not in the API documentation and not registered with the GateKeeper (it is asked at the internal address)."""
+        async def version():
+            return {"service": "weather", "commit": config.OPENAGRI_COMMIT}
+
+        self.add_api_route("/version", version, methods=["GET"], include_in_schema=False)
         return
 
     def setup_middlewares(self):
