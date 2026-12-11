@@ -68,10 +68,12 @@ You’ll need your own API key to enable those calls.
 1. Create a free account at [openweathermap.org](https://home.openweathermap.org/users/sign_up).
 2. After signing up, go to your [API keys page](https://home.openweathermap.org/api_keys).
 3. Copy the **default key** or generate a new one.
-4. Add it to your `.env` file:
+4. Either save it in the User Dashboard, signed in as a platform admin: *Settings*, *Installation* (it is kept,
+   encrypted, by the GateKeeper and used within 5 minutes, without a restart), or add it to your `.env` file:
    ```env
    WEATHER_SRV_OPENWEATHERMAP_API_KEY=your-api-key-here
    ```
+   A key saved in the dashboard takes precedence; removing it there returns to the `.env` one.
 ## Build & Run the service
 
 ```bash
@@ -216,7 +218,7 @@ you should change these to secure values and manage them safely. Gatekeeper for 
 Api keys for 3rd party services, Which the Weather Service uses to fetch weather data. 
 Create free accounts to get your own keys, or use Gatekeeper to manage them.
 
-- `WEATHER_SRV_OPENWEATHERMAP_API_KEY` – OpenWeatherMap API key (required for some features)
+- `WEATHER_SRV_OPENWEATHERMAP_API_KEY` – OpenWeatherMap API key (required for some features). A key saved in the User Dashboard (*Settings*, *Installation*) takes precedence: the service asks the GateKeeper for it at most every 5 minutes (`GET /api/installation-settings/service-keys/`, signed in as `WEATHER_SRV_GATEKEEPER_USER`, which must be the GateKeeper's `SERVICE_ACCOUNT_USERNAME`, default `openagri_services`), and at once after OpenWeatherMap refuses a key. If the GateKeeper can't say, the last key it gave, or this setting, stays in use.
 - `HISTORY_WEATHER_PROVIDER` - Weather data provider for historical data and the `/api/v1/forecast/` endpoints (default and only supported value: `openmeteo`)
 - `GATEKEEPER_FARM_CALENDAR_API` - Farm Calendar API base URL (default: `http://farmcalendar:8002/api/v1/`)
 
