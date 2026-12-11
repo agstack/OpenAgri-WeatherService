@@ -12,6 +12,7 @@ from beanie.operators import And
 
 from src.core import config
 from src import utils
+from src.external_services import openweathermap_key
 from src.core.dao import Dao
 from src.models.point import Point
 from src.models.prediction import Prediction
@@ -25,17 +26,20 @@ from src.core.exceptions import InvalidWeatherDataError, UAVModelNotFoundError
 logger = logging.getLogger(__name__)
 
 NO_KEY_MESSAGE = ("The weather service has no OpenWeatherMap API key: forecasts, spray and flight conditions need one. "
-                  "Set WEATHER_SRV_OPENWEATHERMAP_API_KEY (free keys at https://openweathermap.org/api).")
+                  "A platform admin can add one in the dashboard (Settings, Installation), or set "
+                  "WEATHER_SRV_OPENWEATHERMAP_API_KEY (free keys at https://openweathermap.org/api).")
 
 
 _warned_no_key = False
 
 
-def _check_key() -> None:
-    """Without a key, say so once in the log and answer every request with the same clear message."""
+async def _api_key() -> str:
+    """The key: the one saved in the dashboard (via the GateKeeper) or the setting. Without one, say so once in
+    the log and answer every request with the same clear message."""
     global _warned_no_key
-    if config.OPENWEATHERMAP_API_KEY:
-        return
+    key = await openweathermap_key.openweathermap_key()
+    if key:
+        return key
     if not _warned_no_key:
         logger.warning(NO_KEY_MESSAGE)
         _warned_no_key = True
@@ -46,7 +50,9 @@ def _request_failed(error: httpx.HTTPError, what: str) -> str:
     """A message without the request address, which would include the API key."""
     response = getattr(error, "response", None)
     if response is not None and response.status_code == 401:
-        return "OpenWeatherMap refused the API key (401): check WEATHER_SRV_OPENWEATHERMAP_API_KEY."
+        openweathermap_key.key_refused()
+        return ("OpenWeatherMap refused the API key (401): check the key under Settings, Installation in the "
+                "dashboard, or WEATHER_SRV_OPENWEATHERMAP_API_KEY.")
     status = f" (status {response.status_code})" if response is not None else ""
     return f"OpenWeatherMap could not provide the {what}{status}; try again later."
 
@@ -98,10 +104,10 @@ class OpenWeatherMap():
             if predictions:
                 return predictions
 
-            _check_key()
+            key = await _api_key()
             point = await self.dao.find_or_create_point(lat, lon)
             url = (f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}'
-                   f'&appid={config.OPENWEATHERMAP_API_KEY}')
+                   f'&appid={key}')
             openweathermap_json = await utils.http_get(url)
             predictions = await self.parseForecast5dayResponse(point, openweathermap_json)
         except httpx.HTTPError as httpe:
@@ -239,10 +245,10 @@ class OpenWeatherMap():
             if weather_data:
                 return weather_data
 
-            _check_key()
+            key = await _api_key()
             point = await self.dao.find_or_create_point(lat, lon)
             url = (f'{self.properties["endpointURI"]}/weather?units=metric&lat={lat}&lon={lon}'
-                   f'&appid={config.OPENWEATHERMAP_API_KEY}')
+                   f'&appid={key}')
             openweathermap_json = await utils.http_get(url)
             temp = openweathermap_json["main"]["temp"]
             rh = openweathermap_json["main"]["humidity"]
@@ -310,11 +316,11 @@ class OpenWeatherMap():
 
         # Fetch forecast from OpenWeatherMap only once
         try:
-            _check_key()
+            key = await _api_key()
         except SourceError as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
         url = (f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}'
-               f'&appid={config.OPENWEATHERMAP_API_KEY}')
+               f'&appid={key}')
         openweathermap_json = await utils.http_get(url)
         forecast5 = openweathermap_json
 
@@ -374,11 +380,11 @@ class OpenWeatherMap():
 
     async def _generate_spray_forecasts(self, lat: float, lon: float, save_to_db=True) -> List[SprayForecast]:
         try:
-            _check_key()
+            key = await _api_key()
         except SourceError as e:
             raise HTTPException(status_code=503, detail=str(e)) from e
         url = (f'{self.properties["endpointURI"]}/forecast?units=metric&lat={lat}&lon={lon}'
-               f'&appid={config.OPENWEATHERMAP_API_KEY}')
+               f'&appid={key}')
         openweathermap_json = await utils.http_get(url)
 
         if "list" not in openweathermap_json:
