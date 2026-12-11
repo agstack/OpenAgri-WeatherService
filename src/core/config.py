@@ -104,3 +104,6 @@ DISABLE_AUTH = os.environ.get('DISABLE_AUTH', 'false').lower() == 'true'
 if not KEY and not DISABLE_AUTH:
     raise RuntimeError("JWT_KEY is not set: give it the GateKeeper's signing key (JWT_SIGNING_KEY), "
                        "or set DISABLE_AUTH=true for a service without authentication.")
+
+# The commit this image was built from (set at build time); GET /version reports it to the GateKeeper.
+OPENAGRI_COMMIT = os.environ.get('OPENAGRI_COMMIT', '').strip()
