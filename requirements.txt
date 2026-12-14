@@ -64,7 +64,7 @@ typer==0.29.3
 typing_extensions==4.16.0
 typing-inspection==0.4.5
 ujson==6.1.0
-uvicorn==0.55.0
+uvicorn==0.56.0
 uvloop==0.23.0
 watchfiles==1.3.0
 wcwidth==0.9.6
