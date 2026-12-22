@@ -33,7 +33,6 @@ matplotlib-inline==0.2.2
 mdurl==0.1.2
 motor==3.7.1
 opentelemetry-api==1.46.2
-orjson==3.13.0
 parso==0.8.8
 passlib==1.9.6
 pexpect==4.9.0
@@ -47,7 +46,7 @@ PyJWT==2.15.1
 pymongo==4.20.3
 pyparsing==3.3.4
 python-dotenv==1.2.4
-python-multipart==0.0.36
+python-multipart==0.0.37
 PyYAML==6.0.5
 rdflib==7.6.0
 referencing==0.37.0
@@ -57,10 +56,10 @@ shellingham==1.5.4
 six==1.17.0
 sniffio==1.3.1
 stack-data==0.6.3
-starlette==1.10.0
+starlette==1.11.0
 toml==0.10.2
 traitlets==5.16.1
-typer==0.29.4
+typer==0.29.5
 typing_extensions==4.16.0
 typing-inspection==0.4.5
 ujson==6.1.0
