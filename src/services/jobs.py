@@ -9,7 +9,7 @@ from src.models.history_data import HourlyHistory, HourlyObservation
 
 async def update_sliding_window(lat: float, lon: float, variables: dict[str, list[str]]):
     """Moves the location's history one day on: adds yesterday's daily and hourly values and drops those
-    older than 32 days.
+    older than 32 days. A day already there (the first load ends yesterday too) is replaced, never doubled.
     """
     provider = WeatherClientFactory.get_provider()
     today = date.today()
@@ -27,7 +27,7 @@ async def update_sliding_window(lat: float, lon: float, variables: dict[str, lis
     if hourly:
         await HourlyHistory.find_many({
             "location.coordinates": [lon, lat],
-            "date": oldest
+            "date": {"$in": [oldest, yesterday]}
         }).delete()
 
         obs = [HourlyObservation(**o.dict()) for o in hourly]

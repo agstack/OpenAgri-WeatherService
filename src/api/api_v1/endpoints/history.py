@@ -1,7 +1,7 @@
 """Past weather from Open-Meteo, served from the cache of a nearby location when there is one."""
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends
 
 from src.api.deps import authenticate_request
@@ -14,6 +14,12 @@ from src.external_services.openmeteo import WeatherClientFactory
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def day_bounds(start, end):
+    """The moments an hourly period from day `start` to day `end` runs between: the start of `start` up to, not
+    including, the start of the day after `end`, so the end day is served whole."""
+    return datetime.combine(start, datetime.min.time()), datetime.combine(end + timedelta(days=1), datetime.min.time())
 
 @router.post("/hourly/", dependencies=[Depends(authenticate_request)], response_model=HourlyResponse)
 async def get_hourly_history(q: HourlyQuery):
@@ -52,11 +58,10 @@ async def get_hourly_history(q: HourlyQuery):
     ).to_list()
 
     observations = []
-    dt_start = datetime.combine(q.start, datetime.min.time())
-    dt_end = datetime.combine(q.end, datetime.min.time())
+    dt_start, dt_end = day_bounds(q.start, q.end)
     for doc in docs:
         for obs in doc.observations:
-            if dt_start <= obs.timestamp <= dt_end:
+            if dt_start <= obs.timestamp < dt_end:
                 observations.append(
                     HourlyObservationOut(
                         timestamp=obs.timestamp,

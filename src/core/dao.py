@@ -84,15 +84,18 @@ async def find_location_nearby(lat: float, lon: float, radius_m: int):
     })
 
 async def update_sliding_window(lon, lat, oldest, yesterday, daily):
-        """Moves a location's daily history one day on: drops `oldest` and adds yesterday's values."""
-        # 1. Pull the old observation
+        """Moves a location's daily history one day on: drops `oldest` and adds yesterday's values.
+
+        Yesterday's values replace any already stored for that day, so a day is never in the list twice.
+        """
+        # 1. Pull the old observation, and yesterday's when it is already there
         await DailyHistory.find(
             {
                 "location.coordinates": [lon, lat],
-                "observations.date": oldest
+                "observations.date": {"$in": [oldest, yesterday]}
             }
         ).update_many(
-            {"$pull": {"observations": {"date": oldest}}}
+            {"$pull": {"observations": {"date": {"$in": [oldest, yesterday]}}}}
         )
 
         # 2. Push the new observation and update other fields
