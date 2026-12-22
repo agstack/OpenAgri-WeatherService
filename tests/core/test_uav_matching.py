@@ -93,10 +93,10 @@ class TestSchedulerGivesEachParcelItsOwnDrones:
         monkeypatch.setattr(config, "PUSH_THI_TO_FARMCALENDAR", False)
         monkeypatch.setattr(config, "PUSH_SPRAY_F_TO_FARMCALENDAR", False)
         monkeypatch.setattr(config, "PUSH_THI_ALERTS_TO_FARMCALENDAR", False)
-        app.state.fc_client = SimpleNamespace(fetch_locations=AsyncMock(return_value=[
+        app.state.locations = [
             {"lat": 1.0, "lon": 2.0, "identifier": "A", "farm_name": "F", "parcel_id": PARCEL_A},
             {"lat": 3.0, "lon": 4.0, "identifier": "B", "farm_name": "F", "parcel_id": PARCEL_B},
-        ]))
+        ]
         app.state.uavmodels = {PARCEL_A.split(":")[-1]: ["Mavic Pro"]}
         try:
             await scheduler_module.schedule_tasks(app)

@@ -3,7 +3,7 @@ services:
     image: ghcr.io/${DOCKER_REGISTRY}/openagri-weatherservice:${TAG}
     build:
       context: .
-      dockerfile: Dockerfile.x86_64
+      dockerfile: Dockerfile
       # Pass the build argument from your environment
       args:
         SOURCE_REPO: ${SOURCE_REPO}

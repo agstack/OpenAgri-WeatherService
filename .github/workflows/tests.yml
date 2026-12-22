@@ -23,7 +23,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v7
         with:
-          # The same version as the images (Dockerfile.x86_64, Dockerfile.arm64).
+          # The same version as the images (Dockerfile).
           python-version: "3.12"
           cache: pip
 

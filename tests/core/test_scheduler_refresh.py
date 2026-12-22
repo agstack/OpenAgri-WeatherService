@@ -30,8 +30,13 @@ def pushes(monkeypatch):
 
 
 def farm_calendar(app, *locations):
+    """Farm Calendar's parcels as the refresh leaves them in app.state; the client is only asked to refresh."""
+    async def cache_locations():
+        app.state.locations = list(locations)
+    app.state.locations = list(locations)
     app.state.fc_client = SimpleNamespace(fetch_locations=AsyncMock(return_value=list(locations)),
-                                          fetch_and_cache_locations=AsyncMock(), fetch_and_cache_uavs=AsyncMock())
+                                          fetch_and_cache_locations=AsyncMock(side_effect=cache_locations),
+                                          fetch_and_cache_uavs=AsyncMock())
 
 
 def has_run_and_waits(job_id):
@@ -48,16 +53,26 @@ def runs_at_once(job_id):
 class TestRefreshKeepsRunning:
 
     @pytest.mark.anyio
-    async def test_the_refresh_jobs_survive_a_refresh(self, app, pushes):
+    async def test_the_refresh_job_survives_a_refresh(self, app, pushes):
         pushes(thi=True)
         farm_calendar(app, LOCATION_A)
-        scheduler_module.add_refresh_jobs(app)
-        await scheduler_module.refresh_locations_and_schedule(app)
-        await scheduler_module.refresh_machines_and_schedule(app)
+        scheduler_module.add_refresh_job(app)
+        await scheduler_module.refresh_farm_calendar_and_schedule(app)
         ids = [job.id for job in scheduler.get_jobs()]
-        assert ids.count("refresh_locations") == 1
-        assert ids.count("refresh_machines") == 1
+        assert ids.count("refresh_farm_calendar") == 1
         assert "thi_task_1.0_2.0" in ids
+
+    @pytest.mark.anyio
+    async def test_one_refresh_reads_the_parcels_and_the_drones_once_and_schedules_from_the_cache(self, app, pushes):
+        pushes(thi=True)
+        farm_calendar(app, LOCATION_A)
+        await scheduler_module.refresh_farm_calendar_and_schedule(app)
+        client = app.state.fc_client
+        assert client.fetch_and_cache_locations.await_count == 1
+        assert client.fetch_and_cache_uavs.await_count == 1
+        # schedule_tasks works from app.state: no second read of the parcels
+        assert client.fetch_locations.await_count == 0
+        assert scheduler.get_job("thi_task_1.0_2.0") is not None
 
 
 class TestRefreshDoesNotSendEverythingAgain:
@@ -131,7 +146,7 @@ class TestOtherJobsAreLeftAlone:
     async def test_history_and_refresh_jobs_stay_when_a_push_is_switched_off(self, app, pushes):
         pushes(thi=True)
         farm_calendar(app, LOCATION_A)
-        scheduler_module.add_refresh_jobs(app)
+        scheduler_module.add_refresh_job(app)
         # As the locations API adds it for a location it caches
         scheduler.add_job(print, trigger="cron", hour=23, id="update_sliding_9.0_9.0")
         await scheduler_module.schedule_tasks(app)
@@ -139,4 +154,4 @@ class TestOtherJobsAreLeftAlone:
         await scheduler_module.schedule_tasks(app)
         ids = {job.id for job in scheduler.get_jobs()}
         assert "thi_task_1.0_2.0" not in ids
-        assert {"refresh_locations", "refresh_machines", "update_sliding_9.0_9.0"} <= ids
+        assert {"refresh_farm_calendar", "update_sliding_9.0_9.0"} <= ids

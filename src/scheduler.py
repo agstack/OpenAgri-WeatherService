@@ -17,8 +17,7 @@ scheduler = AsyncIOScheduler()
 # The jobs schedule_tasks keeps for each parcel. The refresh jobs, the history jobs and the jobs the locations API adds
 # are left alone.
 PARCEL_JOB_PREFIXES = ("thi_task_", "flight_forecast_task_", "spray_forecast_task_", "thi_alerts_task_")
-REFRESH_LOCATIONS_JOB_ID = "refresh_locations"
-REFRESH_MACHINES_JOB_ID = "refresh_machines"
+REFRESH_JOB_ID = "refresh_farm_calendar"
 
 
 def _details(args):
@@ -39,11 +38,12 @@ def _add_or_keep(func, job_id, args, **interval):
 
 
 async def schedule_tasks(app: FastAPI):
-    """Brings the per-parcel jobs in line with Farm Calendar's parcels and drones and the push settings:
-    adds new or changed jobs, removes those no longer wanted, and schedules the daily history updates.
+    """Brings the per-parcel jobs in line with the parcels and drones last read from Farm Calendar (app.state,
+    filled by fetch_and_cache_locations and fetch_and_cache_uavs) and the push settings: adds new or changed jobs,
+    removes those no longer wanted, and schedules the daily history updates. Reads nothing from Farm Calendar itself.
     """
     wanted = set()
-    for location_info in (await app.state.fc_client.fetch_locations()):
+    for location_info in getattr(app.state, "locations", []):
         lat, lon = location_info["lat"], location_info["lon"]
         farm, parcel = location_info["farm_name"], location_info["identifier"]
         if config.PUSH_THI_TO_FARMCALENDAR:
@@ -121,13 +121,9 @@ async def post_thi_alerts_task(app, location_info):
     await fc_client.send_thi_alert(location_info)
 
 
-async def refresh_locations_and_schedule(app):
-    """Re-reads Farm Calendar's parcels and brings the jobs in line (every 5 minutes)."""
+async def refresh_farm_calendar_and_schedule(app):
+    """Re-reads Farm Calendar's parcels and drones (three calls) and brings the jobs in line (every 5 minutes)."""
     await app.state.fc_client.fetch_and_cache_locations()
-    await schedule_tasks(app)
-
-async def refresh_machines_and_schedule(app):
-    """Re-reads Farm Calendar's drones and brings the jobs in line (every 5 minutes)."""
     await app.state.fc_client.fetch_and_cache_uavs()
     await schedule_tasks(app)
 
@@ -155,15 +151,13 @@ async def schedule_cached_location_jobs():
         scheduler.start()
 
 
-def add_refresh_jobs(app: FastAPI):
+def add_refresh_job(app: FastAPI):
     """Re-read Farm Calendar's parcels and drones every 5 minutes and bring the jobs in line.
 
-    Fixed IDs, which schedule_tasks never removes.
+    A fixed ID, which schedule_tasks never removes.
     """
-    scheduler.add_job(refresh_locations_and_schedule, "interval", minutes=5, args=[app],
-                      id=REFRESH_LOCATIONS_JOB_ID, replace_existing=True)
-    scheduler.add_job(refresh_machines_and_schedule, "interval", minutes=5, args=[app],
-                      id=REFRESH_MACHINES_JOB_ID, replace_existing=True)
+    scheduler.add_job(refresh_farm_calendar_and_schedule, "interval", minutes=5, args=[app],
+                      id=REFRESH_JOB_ID, replace_existing=True)
 
 
 async def start_scheduler(app: FastAPI):
@@ -175,7 +169,7 @@ async def start_scheduler(app: FastAPI):
         await app.state.fc_client.fetch_or_create_thi_alert_activity_types()
 
     await schedule_tasks(app)
-    add_refresh_jobs(app)
+    add_refresh_job(app)
 
     if not scheduler.running:
         scheduler.start()

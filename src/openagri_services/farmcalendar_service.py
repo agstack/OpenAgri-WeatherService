@@ -93,8 +93,12 @@ class FarmCalendarServiceClient(MicroserviceClient):
         max_tries=3
     )
     async def fetch_locations(self):
-        """Farm Calendar's parcels with their farm, identifier and a location (lat, lon)."""
+        """Farm Calendar's parcels with their farm, identifier and a location (lat, lon).
+
+        Two calls: the parcels and the farms (for their names), whatever the number of parcels.
+        """
         response = await self.get('/FarmParcels/')
+        farm_names = await self._farm_names()
 
         locations = []
         for parcel in response.get("@graph", []):
@@ -102,27 +106,8 @@ class FarmCalendarServiceClient(MicroserviceClient):
             lon = parcel.get("location", {}).get("long")
             identifier = parcel.get("identifier", "Unknown")
             parcel_id = parcel.get("@id", "")
-
-            # Extract farm name from farm URN reference
-            farm_ref = parcel.get("farm", {})
-            farm_id = farm_ref.get("@id", "")
-
-            # Fetch farm details to get the farm name
-            farm_name = "Unknown Farm"
-            if farm_id:
-                try:
-                    # Extract UUID from URN (format: urn:farmcalendar:Farm:uuid)
-                    farm_uuid = farm_id.split(":")[-1] if ":" in farm_id else farm_id
-                    farm_response = await self.get(f'/Farm/{farm_uuid}/')
-                    farm_graph = farm_response.get("@graph", [{}])
-                    if farm_graph:
-                        farm_name = farm_graph[0].get("name", "Unknown Farm")
-                except Exception as e:
-                     # Re-raise auth/HTTP-related exceptions so backoff can handle retries/token refresh.
-                    if isinstance(e, (HTTPException, RefreshJWTTokenError)):
-                        raise
-                    logger.warning(f"Could not fetch farm name for {farm_id}: {e}")
-
+            farm_id = (parcel.get("farm") or {}).get("@id", "")
+            farm_name = farm_names.get(farm_id.split(":")[-1], "Unknown Farm")
 
             if lat is not None and lon is not None:
                 locations.append({
@@ -146,6 +131,19 @@ class FarmCalendarServiceClient(MicroserviceClient):
                     })
             logger.debug(f"Processing parcel {identifier} at lat: {lat}, lon: {lon}")
         return locations
+
+    async def _farm_names(self) -> dict:
+        """The farms' names by the UUID in their id (urn:farmcalendar:Farm:uuid), from one call."""
+        try:
+            response = await self.get('/Farm/')
+        except Exception as e:
+            # Re-raise auth/HTTP-related exceptions so backoff can handle retries/token refresh.
+            if isinstance(e, (HTTPException, RefreshJWTTokenError)):
+                raise
+            logger.warning(f"Could not fetch the farm names: {e}")
+            return {}
+        return {farm.get("@id", "").split(":")[-1]: farm.get("name", "Unknown Farm")
+                for farm in response.get("@graph", []) if farm.get("@id")}
 
     # Extract first coordinate pair (lat, lon) from WKT POLYGON
     def _parse_wkt(self, wkt: str) -> Optional[Tuple[float, float]]:
