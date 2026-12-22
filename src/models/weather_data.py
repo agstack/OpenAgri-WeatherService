@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 from beanie import Document
 from pydantic import Field
+from pymongo import ASCENDING, IndexModel
 
 from src.models.point import Point
 
@@ -37,5 +38,10 @@ class WeatherData(Document):
         }
 
     class Settings:
-        """The collection."""
+        """The collection and its expiry index."""
         name = "weather_data"
+        indexes = [
+            # Forecasts are a cache (reused for a few hours, see the Dao); Mongo drops a document a day after it
+            # was written, so the collection stops growing and the lookup by created_at has an index.
+            IndexModel([("created_at", ASCENDING)], expireAfterSeconds=86400),
+        ]

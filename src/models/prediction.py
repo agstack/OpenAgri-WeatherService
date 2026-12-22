@@ -5,6 +5,7 @@ from datetime import datetime
 
 from beanie import Document
 from pydantic import Field
+from pymongo import ASCENDING, IndexModel
 
 from src.models.point import Point
 
@@ -46,5 +47,10 @@ class Prediction(Document):
         }
 
     class Settings:
-        """The collection."""
+        """The collection and its expiry index."""
         name = "predictions"
+        indexes = [
+            # Forecasts are a cache (reused for a few hours, see the Dao); Mongo drops a document a day after it
+            # was written, so the collection stops growing and the lookup by created_at has an index.
+            IndexModel([("created_at", ASCENDING)], expireAfterSeconds=86400),
+        ]
