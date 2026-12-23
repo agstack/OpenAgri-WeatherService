@@ -26,6 +26,13 @@ from src.openagri_services.interoperability import (
 
 logger = logging.getLogger(__name__)
 
+def thi_title(parcel_identifier: str, thi: float) -> str:
+    """The calendar entry's title for a THI reading: the value first, then the parcel, so the number is read at a
+    glance in the week and month views (AgStack Farm Calendar #135). A long parcel name is cut to 12 characters."""
+    parcel = parcel_identifier if len(parcel_identifier) <= 12 else f"{parcel_identifier[:12]}..."
+    return f"THI {round(thi, 2)}: {parcel}"
+
+
 class FarmCalendarServiceClient(MicroserviceClient):
 
     """The Farm Calendar client of the scheduled jobs."""
@@ -196,8 +203,7 @@ class FarmCalendarServiceClient(MicroserviceClient):
         timezone = weather_data.data['timezone']
         observation = ObservationSchema(
             activityType=self.thi_activity_type,
-            title=f"{parcel_identifier[:12]}...: THI {str(round(weather_data.thi, 2))}" \
-                if len(parcel_identifier) > 12 else f"{parcel_identifier}: THI {str(round(weather_data.thi, 2))}",
+            title=thi_title(parcel_identifier, weather_data.thi),
             details=(
                 f"Temperature Humidity Index on {utils.convert_timestamp_to_string(current_timestamp, timezone)}\n"
                 f"Farm: {farm_name}\n"
@@ -387,8 +393,7 @@ class FarmCalendarServiceClient(MicroserviceClient):
         thi_rounded = round(weather_data.thi, 2)
         observation = ObservationSchema(
             activityType=self.thi_activity_type,
-            title=f"{parcel_identifier[:12]}...: THI {str(round(weather_data.thi, 2))}" \
-                    if len(parcel_identifier) > 12 else f"{parcel_identifier}: THI {str(round(weather_data.thi, 2))}",
+            title=thi_title(parcel_identifier, weather_data.thi),
             details=(
                 f"Temperature Humidity Index on {utils.convert_timestamp_to_string(current_timestamp, tz_offset)}\n"
                 f"Farm: {farm_name}\n"
