@@ -240,8 +240,12 @@ or `on` (any case); empty, `false`, `0` or `no` leave it off.
 
 - `PUSH_THI_TO_FARMCALENDAR` - Push THI observations to farm calendar, (default: off; `env.example` sets `True`)
 - `PUSH_THI_ALERTS_TO_FARMCALENDAR` - Enable scheduled THI heat-stress alerts in Farm Calendar, (default: off)
-- `PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR` - Push UAV forecast to calendar every 5 days, only for parcels with drones in Farm Calendar, (default: off)
-- `PUSH_SPRAY_F_TO_FARMCALENDAR` - Push spray forecast to calendar every 5 days, (default: off)
+- `PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR` - Push the drone flight forecast to the calendar, only for parcels with drones in Farm Calendar (default: off)
+- `PUSH_SPRAY_F_TO_FARMCALENDAR` - Push the spraying forecast to the calendar (default: off)
+
+  Both run once a day as a sliding window over the coming five days: a day's forecast is brought up to date as it
+  gets nearer, the day that has come into view is added, and only the observations whose forecast changed are
+  replaced. Observations of slots that have passed stay as they were.
 - `INTERVAL_HOURS_THI_TO_FARMCALENDAR` - Interval in hours between THI and THI alert pushes, (default: `8`; the older name `INTERVAL_THI_TO_FARMCALENDAR` is also read)
 
 ### THI alert thresholds

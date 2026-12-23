@@ -57,12 +57,12 @@ async def schedule_tasks(app: FastAPI):
         if config.PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR and drones:
             job_id = f"flight_forecast_task_{lat}_{lon}"
             wanted.add(job_id)
-            if _add_or_keep(post_flight_forecast, job_id, [app, location_info, drones], days=5):
+            if _add_or_keep(post_flight_forecast, job_id, [app, location_info, drones], days=1):
                 logging.debug(f"Scheduled UAV forecast task for farm: {farm}, parcel: {parcel}")
         if config.PUSH_SPRAY_F_TO_FARMCALENDAR:
             job_id = f"spray_forecast_task_{lat}_{lon}"
             wanted.add(job_id)
-            if _add_or_keep(post_spray_forecast, job_id, [app, location_info], days=5):
+            if _add_or_keep(post_spray_forecast, job_id, [app, location_info], days=1):
                 logging.debug(f"Scheduled spray conditions forecast task for farm: {farm}, parcel: {parcel}")
         if config.PUSH_THI_ALERTS_TO_FARMCALENDAR:
             job_id = f"thi_alerts_task_{lat}_{lon}"
@@ -100,14 +100,18 @@ async def post_thi_task(app, location_info):
     await fc_client.send_thi(location_info)
 
 async def post_flight_forecast(app, location_info, uavmodels):
-    """Sends the flight forecast of one parcel's drone models to Farm Calendar."""
+    """Sends the flight forecast of one parcel's drone models to Farm Calendar.
+
+    Daily, so the five-day window slides: each run brings the coming days up to date (a day's forecast firms up as
+    it gets nearer) and adds the day that has come into view; only the slots whose forecast changed are replaced.
+    """
     fc_client = app.state.fc_client
     farm, parcel = location_info["farm_name"], location_info["identifier"]
     logging.debug(f"Posting Flight forecast for models: {uavmodels} at location: ({farm}, {parcel})")
     await fc_client.send_flight_forecast(location_info, uavmodels)
 
 async def post_spray_forecast(app, location_info):
-    """Sends the spraying forecast of one parcel to Farm Calendar."""
+    """Sends the spraying forecast of one parcel to Farm Calendar; daily, as post_flight_forecast."""
     fc_client = app.state.fc_client
     farm, parcel = location_info["farm_name"], location_info["identifier"]
     logging.debug(f"Posting spray conditions forecast at location: ({farm}, {parcel})")

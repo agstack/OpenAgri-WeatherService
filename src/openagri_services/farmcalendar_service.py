@@ -26,6 +26,22 @@ from src.openagri_services.interoperability import (
 
 logger = logging.getLogger(__name__)
 
+def _uuid_of(urn: str) -> str:
+    """The id at the end of a Farm Calendar URN (urn:farmcalendar:Parcel:<id>); a bare id comes back as it is."""
+    return urn.rsplit(':', 1)[-1]
+
+
+def _slot(time_value, sensor) -> tuple:
+    """What a forecast observation is matched on: its time as a UTC instant (to the second) and its sensor name."""
+    if isinstance(time_value, datetime):
+        at = time_value
+    else:
+        at = datetime.fromisoformat(str(time_value).replace('Z', '+00:00'))
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return at.astimezone(timezone.utc).replace(microsecond=0), sensor or None
+
+
 def thi_title(parcel_identifier: str, thi: float) -> str:
     """The calendar entry's title for a THI reading: the value first, then the parcel, so the number is read at a
     glance in the week and month views (AgStack Farm Calendar #135). A long parcel name is cut to 12 characters."""
@@ -231,8 +247,45 @@ class FarmCalendarServiceClient(MicroserviceClient):
         on_backoff=lambda details: asyncio.create_task(details['args'][0].app.setup_authentication_tokens()),
         max_tries=3
     )
+    async def _posted_forecasts(self, activity_type: str, parcel_id: str) -> dict:
+        """The forecast observations of one type that Farm Calendar already holds for a parcel, from three hours ago
+        on: by slot, the record's id and the value it holds."""
+        answer = await self.get('/Observations/', params={
+            'activity_type': _uuid_of(activity_type),
+            'parcel': _uuid_of(parcel_id),
+            'fromDate': (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(),
+        })
+        posted = {}
+        for record in answer.get('@graph', []):
+            sensor = (record.get('madeBySensor') or {}).get('name')
+            value = (record.get('hasResult') or {}).get('hasValue')
+            posted[_slot(record['phenomenonTime'], sensor)] = (_uuid_of(record['@id']), value)
+        return posted
+
+    async def _replace_forecasts(self, activity_type: str, parcel_id: str, forecasts: list) -> Tuple[int, int, int]:
+        """Brings Farm Calendar's forecast observations of one type for a parcel in line with `forecasts`, a list of
+        (time, sensor, value, payload): a slot already there with the same value is left alone, one with another
+        value is deleted and posted anew, a slot not there yet is posted. Observations of slots that have passed
+        stay as they were. Returns how many were posted, replaced and kept."""
+        posted = await self._posted_forecasts(activity_type, parcel_id)
+        new = replaced = kept = 0
+        for time_value, sensor, value, payload in forecasts:
+            existing = posted.get(_slot(time_value, sensor))
+            if existing is not None and str(existing[1]) == str(value):
+                kept += 1
+                continue
+            if existing is not None:
+                await self.delete(f'/Observations/{existing[0]}/')
+                replaced += 1
+            else:
+                new += 1
+            logger.debug(payload)
+            await self.post('/Observations/', json=payload)
+        return new, replaced, kept
+
     async def send_flight_forecast(self, location_info, uavmodels):
-        """Posts the flight conditions of the parcel's drone models to Farm Calendar as observations."""
+        """Brings the flight conditions of the parcel's drone models in Farm Calendar up to date with the current
+        five-day forecast (see _replace_forecasts)."""
         lat = location_info["lat"]
         lon = location_info["lon"]
         farm_name = location_info.get("farm_name", "Unknown Farm")
@@ -240,8 +293,9 @@ class FarmCalendarServiceClient(MicroserviceClient):
         parcel_id = location_info.get("parcel_id", "")
 
         fly_statuses = await self.app.weather_app.ensure_forecast_for_uavs_and_location(
-            lat, lon, uavmodels, return_existing=False
+            lat, lon, uavmodels, return_existing=True
         )
+        forecasts = []
         for fly_status in fly_statuses:
             phenomenon_time = fly_status.timestamp.isoformat()
             weather_str = f"Weather params: {json.dumps(fly_status.weather_params)}"
@@ -266,9 +320,11 @@ class FarmCalendarServiceClient(MicroserviceClient):
                 ),
                 observedProperty="flight_forecast_observation"
             )
-            json_payload = observation.model_dump(by_alias=True, exclude_none=True)
-            logger.debug(json_payload)
-            await self.post('/Observations/', json=json_payload)
+            forecasts.append((fly_status.timestamp, fly_status.uav_model, fly_status.status,
+                              observation.model_dump(by_alias=True, exclude_none=True)))
+        new, replaced, kept = await self._replace_forecasts(self.ff_activity_type, parcel_id, forecasts)
+        logger.info("Flight forecast for %s, %s: %d posted, %d replaced, %d unchanged",
+                    farm_name, parcel_identifier, new, replaced, kept)
 
     @backoff.on_exception(
         backoff.expo,
@@ -277,14 +333,16 @@ class FarmCalendarServiceClient(MicroserviceClient):
         max_tries=3
     )
     async def send_spray_forecast(self, location_info):
-        """Posts the spraying conditions of a parcel to Farm Calendar as observations."""
+        """Brings the spraying conditions of a parcel in Farm Calendar up to date with the current five-day forecast
+        (see _replace_forecasts)."""
         lat = location_info["lat"]
         lon = location_info["lon"]
         farm_name = location_info.get("farm_name", "Unknown Farm")
         parcel_identifier = location_info.get("identifier", "Unknown")
         parcel_id = location_info.get("parcel_id", "")
-        spray_forecasts = await self.app.weather_app.ensure_spray_forecast_for_location(lat, lon, return_existing=False)
+        spray_forecasts = await self.app.weather_app.ensure_spray_forecast_for_location(lat, lon, return_existing=True)
 
+        forecasts = []
         for sf in spray_forecasts:
             phenomenon_time = sf.timestamp.isoformat()
 
@@ -308,10 +366,11 @@ class FarmCalendarServiceClient(MicroserviceClient):
                 ),
                 observedProperty="spray_forecast_observation"
             )
-
-            json_payload = observation.model_dump(by_alias=True, exclude_none=True)
-            logger.debug(json_payload)
-            await self.post('/Observations/', json=json_payload)
+            forecasts.append((sf.timestamp, None, sf.spray_conditions,
+                              observation.model_dump(by_alias=True, exclude_none=True)))
+        new, replaced, kept = await self._replace_forecasts(self.sp_activity_type, parcel_id, forecasts)
+        logger.info("Spraying forecast for %s, %s: %d posted, %d replaced, %d unchanged",
+                    farm_name, parcel_identifier, new, replaced, kept)
 
     # Per-severity activity types for THI alerts (color-coded)
     _THI_ALERT_ACTIVITY_TYPES = {
