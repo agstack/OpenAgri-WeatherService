@@ -115,8 +115,8 @@ class Application(fastapi.FastAPI):
                     }
                     response = await gk_client.gk_service_register(service_data)
                     logging.info("Registered new service: %s", response)
-
-            await gk_client.gk_logout(app.state.refresh_token)
+            # The sign-in stays: the jobs use its token right after this. A sign-out here left a token the
+            # GateKeeper refuses, so the first Farm Calendar call through its proxy failed and had to sign in again.
 
 
         self.router.add_event_handler(event_type="startup", func=partial(add_router, app=self))
