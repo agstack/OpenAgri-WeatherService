@@ -15,6 +15,7 @@ from src.schemas.prediction import PredictionOut
 from src.schemas.spray import SprayForecastResponse
 from src.schemas.uav import FlightStatusForecastResponse, UAVModelOut
 from src.models.uav import UAVModel
+from src.utils import match_uav_models
 from src.schemas.weather_data import THIDataOut, WeatherDataOut
 
 
@@ -142,6 +143,17 @@ async def get_uav_models():
     return sorted(uavs, key=lambda uav: (uav.manufacturer.lower(), uav.model.lower()))
 
 
+async def parcel_drones(app, parcel_id: str) -> list[str]:
+    """The drone models Farm Calendar lists on a parcel that this service knows, from the five-minute refresh
+    (app.state.uavmodels); a parcel it has no drones for gives an empty list. Only the known models, so one
+    unknown machine on the parcel doesn't fail the whole request."""
+    listed = getattr(app.state, "uavmodels", {}).get(parcel_id.split(":")[-1], [])
+    if not listed:
+        return []
+    known, _ = match_uav_models(listed, await UAVModel.find_all().to_list())
+    return [uav.model for uav in known]
+
+
 @data_router.get(
     "/api/data/flight-forecast5/",
     dependencies=[Depends(authenticate_request)],
@@ -153,10 +165,18 @@ async def get_flight_forecast_for_all_uavs(
     lon: float,
     uavmodels: Annotated[list[str] | None, Query()] = None,
     status_filter: Annotated[list[str] | None, Query()] = None,
+    parcel_id: str | None = None,
 ):
     """Flight conditions (OK, MARGINAL, NOT OK) every 3 hours for 5 days, for every drone model or those
     asked for, optionally only some statuses.
+
+    With `parcel_id`, for the drones Farm Calendar lists on that parcel (as this service last read them,
+    every five minutes), so a page needs no machine list of its own; an empty list when it has none.
     """
+    if parcel_id:
+        uavmodels = await parcel_drones(request.app, parcel_id)
+        if not uavmodels:
+            return []
     return await request.app.weather_app.get_flight_forecast_for_all_uavs(lat, lon, uavmodels, status_filter)
 
 @data_router.get("/api/linkeddata/flight-forecast5/", dependencies=[Depends(authenticate_request)])
@@ -166,8 +186,13 @@ async def get_flight_forecast_for_all_uavs_ld(
     lon: float,
     uavmodels: Annotated[list[str] | None, Query()] = None,
     status_filter: Annotated[list[str] | None, Query()] = None,
+    parcel_id: str | None = None,
 ):
     """The same flight conditions as OCSM linked data."""
+    if parcel_id:
+        uavmodels = await parcel_drones(request.app, parcel_id)
+        if not uavmodels:
+            return []
     return await request.app.weather_app.get_flight_forecast_for_all_uavs(lat, lon, uavmodels, status_filter, ocsm=True)
 
 

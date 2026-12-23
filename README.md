@@ -185,8 +185,8 @@ some of them are read from a differently named `.env` entry; that name is given 
 do not pass `PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR`, `PUSH_SPRAY_F_TO_FARMCALENDAR`,
 the THI thresholds, `HISTORY_WEATHER_PROVIDER`, `CURRENT_WEATHER_DATA_CACHE_TIME` or `LOCATION_RADIUS_METERS`;
 add them there to change them. A variable left empty in `.env` reaches the container as an empty value. Number
-settings and `PUSH_*` flags treat that as unset (default, or off); for the others the code default is not used (for
-example, set `GATEKEEPER_FARM_CALENDAR_API`, which `env.example` leaves empty).
+settings, `PUSH_*` flags and `GATEKEEPER_FARM_CALENDAR_API` treat that as unset (default, or off); for the others
+the code default is not used.
 
 ### Database and Server settings
 
@@ -220,7 +220,7 @@ Create free accounts to get your own keys, or use Gatekeeper to manage them.
 
 - `WEATHER_SRV_OPENWEATHERMAP_API_KEY` – OpenWeatherMap API key (required for some features). A key saved in the User Dashboard (*Settings*, *Installation*) takes precedence: the service asks the GateKeeper for it at most every 5 minutes (`GET /api/installation-settings/service-keys/`, signed in as `WEATHER_SRV_GATEKEEPER_USER`, which must be the GateKeeper's `SERVICE_ACCOUNT_USERNAME`, default `openagri_services`), and at once after OpenWeatherMap refuses a key. If the GateKeeper can't say, the last key it gave, or this setting, stays in use.
 - `HISTORY_WEATHER_PROVIDER` - Weather data provider for historical data and the `/api/v1/forecast/` endpoints (default and only supported value: `openmeteo`)
-- `GATEKEEPER_FARM_CALENDAR_API` - Farm Calendar API base URL (default: `http://farmcalendar:8002/api/v1/`)
+- `GATEKEEPER_FARM_CALENDAR_API` - Where Farm Calendar is reached. Empty or unset: through the GateKeeper's proxy (`GATEKEEPER_URL` + `/api/proxy/farmcalendar/api/v1`) when `GATEKEEPER_URL` is set, else `http://farmcalendar:8002/api/v1/`. Set it to use another address.
 
 ### FARM Calendar settings
 Integrations to Farm calendar service for information on this visit 

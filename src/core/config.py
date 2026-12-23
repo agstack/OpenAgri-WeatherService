@@ -82,7 +82,13 @@ PUSH_THI_TO_FARMCALENDAR = _flag('PUSH_THI_TO_FARMCALENDAR')
 PUSH_THI_ALERTS_TO_FARMCALENDAR = _flag('PUSH_THI_ALERTS_TO_FARMCALENDAR')
 PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR = _flag('PUSH_FLIGHT_FORECAST_TO_FARMCALENDAR')
 PUSH_SPRAY_F_TO_FARMCALENDAR = _flag('PUSH_SPRAY_F_TO_FARMCALENDAR')
-GATEKEEPER_FARM_CALENDAR_API = os.environ.get('GATEKEEPER_FARM_CALENDAR_API', 'http://farmcalendar:8002/api/v1/').rstrip('/')
+# Where Farm Calendar is reached. With a GateKeeper, through its proxy, as the other services do, so every call
+# passes the GateKeeper's checks; without one, Farm Calendar itself. GATEKEEPER_FARM_CALENDAR_API, when set,
+# names another address (older compose files point it straight at Farm Calendar).
+GATEKEEPER_FARM_CALENDAR_API = (
+    os.environ.get('GATEKEEPER_FARM_CALENDAR_API', '').strip()
+    or (f'{GATEKEEPER_URL}/api/proxy/farmcalendar/api/v1' if GATEKEEPER_URL else 'http://farmcalendar:8002/api/v1/')
+).rstrip('/')
 
 # TASKS
 # Hours between THI pushes. INTERVAL_THI_TO_FARMCALENDAR is the older name some compose files still pass.
