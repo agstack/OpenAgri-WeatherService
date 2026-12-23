@@ -21,7 +21,7 @@ pydantic_core==2.50.5
 PyJWT==2.15.1
 pymongo==4.20.3
 python-dotenv==1.2.4
-starlette==1.11.0
+starlette==1.11.2
 typing_extensions==4.16.0
 typing-inspection==0.4.5
 uvicorn==0.58.0
