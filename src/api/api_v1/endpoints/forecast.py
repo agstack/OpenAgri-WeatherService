@@ -133,7 +133,7 @@ async def get_hourly_spray_forecast(
         if temp is None or humidity is None or wind_kmh is None:
             logger.warning(f"Missing essential weather data for hour {obs.timestamp}: temp={temp}, "
                            f"humidity={humidity}, wind_kmh={wind_kmh}")
-            spray_condition = "unknown"
+            spray_condition = SprayStatus.UNKNOWN
             status_details = {
                 "temperature": temp if temp is not None else "missing",
                 "humidity": humidity if humidity is not None else "missing",

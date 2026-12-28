@@ -16,6 +16,8 @@ class SprayStatus(str, Enum):
     OPTIMAL = "optimal"
     MARGINAL = "marginal"
     UNSUITABLE = "unsuitable"
+    # An hour of the hourly forecast for which Open-Meteo sent no value; the detailed status says which one.
+    UNKNOWN = "unknown"
 
 
 class SprayForecast(Document):
