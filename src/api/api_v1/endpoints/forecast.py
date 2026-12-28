@@ -124,25 +124,23 @@ async def get_hourly_spray_forecast(
         v = obs.values
         temp = v.get("temperature_2m")
         humidity = v.get("relative_humidity_2m")
-        wind_ms = v.get("wind_speed_10m")
+        wind_kmh = v.get("wind_speed_10m")  # Open-Meteo sends km/h (its default unit), so no conversion here
         precipitation = v.get("precipitation", 0.0) or 0.0
 
         # Instead of skipping the hour entirely if one variable is missing, we could
         # choose to evaluate spray conditions with the available data and mark the missing
         # variables in the detailed status.
-        if temp is None or humidity is None or wind_ms is None:
+        if temp is None or humidity is None or wind_kmh is None:
             logger.warning(f"Missing essential weather data for hour {obs.timestamp}: temp={temp}, "
-                           f"humidity={humidity}, wind_ms={wind_ms}")
+                           f"humidity={humidity}, wind_kmh={wind_kmh}")
             spray_condition = "unknown"
             status_details = {
                 "temperature": temp if temp is not None else "missing",
                 "humidity": humidity if humidity is not None else "missing",
-                "wind_speed": wind_ms if wind_ms is not None else "missing",
+                "wind_speed": wind_kmh if wind_kmh is not None else "missing",
                 "precipitation": precipitation,
             }
         else:
-
-            wind_kmh = wind_ms * 3.6  # convert m/s → km/h
             temp_wet_bulb = utils.calculate_wet_bulb(temp, humidity)
             delta_t = temp - temp_wet_bulb
 
