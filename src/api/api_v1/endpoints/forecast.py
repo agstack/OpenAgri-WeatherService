@@ -117,7 +117,7 @@ async def get_hourly_spray_forecast(
             detail="Could not retrieve hourly forecast from Open-Meteo",
         ) from e
 
-    location = GeoJSONOut(**{"type": "Point", "coordinates": [lat, lon]})
+    location = GeoJSONOut(**{"type": "Point", "coordinates": [lon, lat]})  # GeoJSON is longitude first
 
     results: List[SprayForecastResponse] = []
     for obs in hourly_data:
